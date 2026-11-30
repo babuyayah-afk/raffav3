@@ -42,7 +42,7 @@ For the public Development site, set its `RAFA_API_BASE` build variable to the s
 
 The confirmed hosted projects are Development (`jpitvhgyjsalswjuuwpm`) and Production (`orybroticrcobzkxfpzv`). The same versioned migrations define the schema in both projects; the Development environment must use synthetic test records, not copied production customer records. Keep each project's Supabase URL and keys in its own protected environment configuration. Production deployments must set `RAFA_ENV=production`, `NODE_ENV=production`, and the Production project's `SUPABASE_URL` and server-only keys through the hosting provider's secret configuration. Startup checks that the hosted URL matches the selected environment.
 
-The Supabase CLI's local `project_id` in `supabase/config.toml` names the local CLI project; it is not either hosted project. The current CLI link still points to Production, so remote migration commands must specify the intended project explicitly or link to Development first. The four CMS/Stage 4 migrations and three Stage 5 catalogue migrations were applied only to Development (`jpitvhgyjsalswjuuwpm`); a read-only migration-history check confirmed all twelve local migrations match. Production remains untouched. Never run `supabase db reset` against a hosted project.
+The Supabase CLI's local `project_id` in `supabase/config.toml` names the local CLI project; it is not either hosted project. The current CLI link still points to Production, so remote migration commands must specify the intended project explicitly or link to Development first. A read-only migration-history check confirms the Stage 8 checkout migration and Stage 6 inventory imports/alerts migration (`20261130213000`) are applied on Development (`jpitvhgyjsalswjuuwpm`). The CLI may label the Development ref as `production`; the application configuration maps it to Development. Production (`orybroticrcobzkxfpzv`) remains untouched. Never run `supabase db reset` against a hosted project.
 
 ## Supabase development scaffold
 
@@ -127,9 +127,30 @@ The migrations have been applied to Development only; Production remains untouch
 
 ## Stage 6 apparel inventory
 
-The Stage 6 migration is `20261129162600_apparel_inventory_ledger.sql`. It adds an append-only, per-variant stock movement ledger, current stock derived from that ledger, per-variant reorder thresholds, audited adjustments and physical-count reconciliation, and low/out-of-stock summaries. Every stock mutation locks its variant and runs transactionally; stock cannot be reduced below zero. A count that matches system stock is still recorded in the audit log without adding a zero-quantity ledger movement.
+The Stage 6 migrations are `20261129162600_apparel_inventory_ledger.sql` and `20261130213000_stage_six_inventory_imports_and_alerts.sql`. They provide an append-only stock ledger, per-variant reorder thresholds, audited reconciliation, and atomic CSV adjustment batches with a server-calculated preview and request-ID idempotency. CSV files must use `sku,quantity_delta,note`, contain at most 500 rows, and be no larger than 1 MB. Bulk adjustments lock variants in a consistent order and recheck reserved stock at apply time.
 
-The protected admin API is `/api/admin/inventory`. Reads require `apparel.inventory.read`; movements, thresholds, and reconciliations require `apparel.inventory.write`, with the permissions checked again inside database RPCs. The Apparel → Inventory tab shows stock, alerts, movement history, adjustment, and reconciliation controls. Stage 5 and Stage 6 migrations are applied to Development (`jpitvhgyjsalswjuuwpm`) only; Production remains untouched. Apparel order reservation and fulfilment are covered by Stage 7 below.
+The protected admin API is `/api/admin/inventory`. Reads and active-alert views require `apparel.inventory.read`; movements, thresholds, reconciliations, and CSV adjustments require `apparel.inventory.write`, with permissions checked again inside database RPCs. The Apparel → Inventory tab includes CSV preview/apply, active low-stock alerts, and movement history. The alert worker maintains active alert episodes and retries Resend delivery with backoff. Set `RESEND_API_KEY`, `INVENTORY_ALERT_EMAIL_FROM` to a verified sender, and `INVENTORY_ALERT_EMAIL_TO` to comma-separated recipients. If email is not configured, alerts remain visible in-app and the worker logs that delivery is not configured; email is never marked as sent.
+
+The latest read-only migration-history and schema checks confirm `20261130213000_stage_six_inventory_imports_and_alerts.sql` is applied on Development. Its adjustment-batch, alert, and email-outbox tables and required RPCs are present; service-role execution is granted while anonymous table reads and RPC execution are denied. Production remains untouched.
+
+The database-backed concurrency acceptance test is `backend/test/order-inventory-concurrency.integration.test.js`. Run it against a disposable local Supabase stack only, with `LOCAL_SUPABASE_URL` set to `http://127.0.0.1:54321`, `LOCAL_SUPABASE_SERVICE_ROLE_KEY`, `INVENTORY_CONCURRENCY_ACTOR_ID`, and `INVENTORY_CONCURRENCY_VARIANT_ID`. The fixture must be a published variant with exactly five available units and an actor with `apparel.orders.write`. The test submits 20 simultaneous one-unit orders and cancels successful test orders afterward. It is skipped unless all local-only settings are supplied; it refuses hosted URLs.
+
+To create the dedicated fixture on the local stack, run `npx supabase db query --local --file backend/test/fixtures/order-inventory-concurrency.sql` from the repository root. This creates a synthetic manager and published product with five opening units, and is safe to rerun after the test has cancelled its orders. Then, in PowerShell, set the local URL and fixture IDs below, load the service key from local Supabase status without printing it, and run the test:
+
+```powershell
+$status = npx supabase status -o env
+$serviceKey = ($status | Where-Object { $_ -like 'SERVICE_ROLE_KEY=*' }) -replace '^SERVICE_ROLE_KEY=', ''
+$serviceKey = $serviceKey.Trim('"')
+if (-not $serviceKey) { throw 'Local Supabase service role key was not found.' }
+$env:LOCAL_SUPABASE_URL = 'http://127.0.0.1:54321'
+$env:LOCAL_SUPABASE_SERVICE_ROLE_KEY = $serviceKey
+$env:INVENTORY_CONCURRENCY_ACTOR_ID = '06100000-0000-4000-8000-000000000001'
+$env:INVENTORY_CONCURRENCY_VARIANT_ID = '06100000-0000-4000-8000-000000000003'
+Set-Location backend
+node --test test/order-inventory-concurrency.integration.test.js
+```
+
+The fixture remains in the local database so the test can be repeated; it is not seeded into hosted projects.
 
 ## Stage 7 apparel orders
 
@@ -141,7 +162,7 @@ The protected admin API is `/api/admin/orders`; order reads and writes require `
 
 `20261129190000_customer_checkout_delivery_management.sql` adds server-calculated Nairobi delivery quotes, configurable delivery zones and handling fees, website orders, idempotent M-Pesa attempts, verified Daraja callbacks, 48-hour unpaid stock reservations, and staff delivery/quote management. Website and staff-entered orders are shown together in Admin Orders. Customer totals are calculated from current Supabase catalogue and delivery data; browser prices are never authoritative. M-Pesa prompts are sent only when the server has valid Daraja configuration. Keep the Daraja consumer key/secret, shortcode, passkey, HTTPS callback origin, and random callback token in backend secrets; see `.env.development.example` for variable names. Never place these values in frontend code or public build variables.
 
-The Stage 8 migration has not been applied to a hosted database. Do not deploy the new checkout routes or admin view until it has been reviewed and applied to Development with approval; Production remains untouched. Local Supabase migration lint could not run when Docker was unavailable, so the SQL still requires a database-backed validation before deployment. Custom quote requests are saved for staff follow-up; automated customer notification, quote acceptance, and conversion into a payable order are not included yet.
+The read-only migration-history check shows the Stage 8 migration applied to Development; the Production project remains untouched. Local Supabase schema lint completed without errors and reported two unused-variable warnings, one in each of the Stage 6 follow-up and Stage 8 migrations. A read-only Development API check returned 23 delivery zones, custom quote requests enabled, no published products, and M-Pesa disabled. Checkout therefore remains unavailable until products are published and server-side Daraja credentials plus an HTTPS callback are configured. No live checkout or payment was created during validation. Custom quote requests are saved for staff follow-up; automated customer notification, quote acceptance, and conversion into a payable order are not included yet.
 
 ## Managed data
 

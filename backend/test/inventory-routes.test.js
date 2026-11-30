@@ -34,6 +34,24 @@ const repository = {
   async reconcile(id, variant, counted, note, request) {
     calls.push(['reconcile', id, variant, counted, note, request]);
     return { variantId: variant, quantityOnHand: counted, difference: 0 };
+  },
+  async previewBulkAdjustments(id, rows) {
+    calls.push(['previewBulkAdjustments', id, rows]);
+    return {
+      items: rows.map((row) => ({ ...row, valid: true })),
+      valid: true,
+      validCount: rows.length,
+      errorCount: 0,
+      total: rows.length
+    };
+  },
+  async applyBulkAdjustments(id, rows, request) {
+    calls.push(['applyBulkAdjustments', id, rows, request]);
+    return { requestId: request, applied: rows.length, replayed: false };
+  },
+  async listActiveAlerts(id) {
+    calls.push(['listActiveAlerts', id]);
+    return [{ id: requestId, sku: 'JKT-BLK-M' }];
   }
 };
 
@@ -191,4 +209,69 @@ test('insufficient stock conflicts are surfaced without success-shaped fallbacks
   });
   assert.equal(response.status, 409);
   assert.equal((await response.json()).message, 'The movement would reduce stock below zero.');
+});
+
+test('bulk adjustment preview and apply require write access, valid CSV, and an idempotency key', async () => {
+  calls.length = 0;
+  const headers = {
+    'Content-Type': 'application/json',
+    'x-admin': 'yes',
+    'x-permissions': 'apparel.inventory.write'
+  };
+  const csv = 'sku,quantity_delta,note\nJKT-BLK-M,3,Stock count\n';
+  const denied = await fetch(`${apiBase}/api/admin/inventory/bulk-adjustments/preview`, {
+    method: 'POST',
+    headers: { ...headers, 'x-permissions': 'apparel.inventory.read' },
+    body: JSON.stringify({ csv })
+  });
+  assert.equal(denied.status, 403);
+
+  const malformed = await fetch(`${apiBase}/api/admin/inventory/bulk-adjustments/preview`, {
+    method: 'POST', headers, body: JSON.stringify({ csv: 'bad header\n' })
+  });
+  assert.equal(malformed.status, 422);
+  assert.equal(calls.length, 0);
+
+  const preview = await fetch(`${apiBase}/api/admin/inventory/bulk-adjustments/preview`, {
+    method: 'POST', headers, body: JSON.stringify({ csv })
+  });
+  assert.equal(preview.status, 200);
+  assert.deepEqual(calls.at(-1), [
+    'previewBulkAdjustments',
+    actorId,
+    [{ line: 2, sku: 'JKT-BLK-M', quantityDelta: 3, note: 'Stock count' }]
+  ]);
+
+  const missingRequestId = await fetch(`${apiBase}/api/admin/inventory/bulk-adjustments`, {
+    method: 'POST', headers, body: JSON.stringify({ csv })
+  });
+  assert.equal(missingRequestId.status, 422);
+
+  const applied = await fetch(`${apiBase}/api/admin/inventory/bulk-adjustments`, {
+    method: 'POST',
+    headers: { ...headers, 'x-request-id': requestId },
+    body: JSON.stringify({ csv })
+  });
+  assert.equal(applied.status, 201);
+  assert.equal((await applied.json()).applied, 1);
+  assert.deepEqual(calls.at(-1), [
+    'applyBulkAdjustments',
+    actorId,
+    [{ line: 2, sku: 'JKT-BLK-M', quantityDelta: 3, note: 'Stock count' }],
+    requestId
+  ]);
+});
+
+test('active inventory alerts require inventory-read permission', async () => {
+  calls.length = 0;
+  const denied = await fetch(`${apiBase}/api/admin/inventory/alerts`, {
+    headers: { 'x-admin': 'yes', 'x-permissions': 'apparel.inventory.write' }
+  });
+  assert.equal(denied.status, 403);
+
+  const allowed = await fetch(`${apiBase}/api/admin/inventory/alerts`, {
+    headers: { 'x-admin': 'yes', 'x-permissions': 'apparel.inventory.read' }
+  });
+  assert.equal(allowed.status, 200);
+  assert.equal((await allowed.json()).items[0].sku, 'JKT-BLK-M');
 });

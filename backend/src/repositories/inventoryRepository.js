@@ -84,6 +84,69 @@ function createInventoryRepository(client) {
           p_request_id: requestId || null
         }
       ));
+    },
+
+    async previewBulkAdjustments(actorId, rows) {
+      return unwrap('preview bulk inventory adjustments', await client.rpc(
+        'preview_admin_apparel_inventory_adjustments',
+        { p_actor_user_id: actorId, p_rows: rows }
+      ));
+    },
+
+    async applyBulkAdjustments(actorId, rows, requestId) {
+      return unwrap('apply bulk inventory adjustments', await client.rpc(
+        'record_admin_apparel_inventory_bulk_adjustments',
+        {
+          p_actor_user_id: actorId,
+          p_rows: rows,
+          p_request_id: requestId
+        }
+      ));
+    },
+
+    async listActiveAlerts(actorId) {
+      const result = unwrap('list apparel inventory alerts', await client.rpc(
+        'list_admin_apparel_inventory_alerts',
+        { p_actor_user_id: actorId }
+      ));
+      if (!result || !Array.isArray(result.items)) {
+        throw new TypeError('Inventory alerts returned an invalid result.');
+      }
+      return result.items;
+    },
+
+    async refreshAlerts() {
+      return unwrap('refresh apparel inventory alerts', await client.rpc(
+        'refresh_admin_apparel_inventory_alerts'
+      ));
+    },
+
+    async listPendingAlertEmails() {
+      const result = unwrap('list pending apparel inventory alert emails', await client.rpc(
+        'list_pending_apparel_inventory_alert_emails'
+      ));
+      if (!Array.isArray(result)) {
+        throw new TypeError('Inventory alert email queue returned an invalid result.');
+      }
+      return result;
+    },
+
+    async markAlertEmailSent(alertId) {
+      return unwrap('mark apparel inventory alert email sent', await client.rpc(
+        'mark_apparel_inventory_alert_email_sent',
+        { p_alert_id: alertId }
+      ));
+    },
+
+    async retryAlertEmail(alertId, error, nextAttemptAt) {
+      return unwrap('retry apparel inventory alert email', await client.rpc(
+        'retry_apparel_inventory_alert_email',
+        {
+          p_alert_id: alertId,
+          p_error: error,
+          p_next_attempt_at: nextAttemptAt
+        }
+      ));
     }
   });
 }

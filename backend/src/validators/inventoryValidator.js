@@ -63,9 +63,133 @@ function parse(schema, value) {
   };
 }
 
+function parseInventoryAdjustmentCsv(csv) {
+  if (typeof csv !== 'string' || csv.length === 0 || Buffer.byteLength(csv, 'utf8') > 1_000_000) {
+    return { errors: [{ field: 'csv', message: 'Choose a CSV file no larger than 1 MB.' }] };
+  }
+
+  const records = [];
+  let fields = [];
+  let field = '';
+  let quoted = false;
+  let quoteClosed = false;
+  for (let index = 0; index < csv.length; index += 1) {
+    const character = csv[index];
+    if (quoted) {
+      if (character === '"' && csv[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else if (character === '"') {
+        quoted = false;
+        quoteClosed = true;
+      } else {
+        field += character;
+      }
+    } else if (quoteClosed && character === ',') {
+      fields.push(field);
+      field = '';
+      quoteClosed = false;
+    } else if (quoteClosed && (character === '\n' || character === '\r')) {
+      fields.push(field);
+      if (fields.some((value) => value.trim() !== '')) records.push(fields);
+      fields = [];
+      field = '';
+      quoteClosed = false;
+      if (character === '\r' && csv[index + 1] === '\n') index += 1;
+    } else if (quoteClosed) {
+      return { errors: [{ field: 'csv', message: 'Unexpected text after a quoted CSV field.' }] };
+    } else if (character === '"') {
+      if (field !== '') {
+        return { errors: [{ field: 'csv', message: 'A quoted CSV field must start at the beginning of a column.' }] };
+      }
+      quoted = true;
+    } else if (character === ',') {
+      fields.push(field);
+      field = '';
+    } else if (character === '\n' || character === '\r') {
+      if (character === '\r' && csv[index + 1] === '\n') index += 1;
+      fields.push(field);
+      if (fields.some((value) => value.trim() !== '')) records.push(fields);
+      fields = [];
+      field = '';
+    } else {
+      field += character;
+    }
+  }
+  if (quoted) {
+    return { errors: [{ field: 'csv', message: 'A quoted CSV field is not closed.' }] };
+  }
+  fields.push(field);
+  if (fields.some((value) => value.trim() !== '')) records.push(fields);
+
+  if (!records.length || records.length === 1) {
+    return { errors: [{ field: 'csv', message: 'Add a header and at least one adjustment row.' }] };
+  }
+  const header = records[0].map((value) => value.trim().toLowerCase());
+  header[0] = header[0].replace(/^\uFEFF/, '');
+  if (header.length !== 3 ||
+      header[0] !== 'sku' ||
+      header[1] !== 'quantity_delta' ||
+      header[2] !== 'note') {
+    return {
+      errors: [{
+        field: 'csv',
+        message: 'The header must be exactly: sku,quantity_delta,note.'
+      }]
+    };
+  }
+  if (records.length - 1 > 500) {
+    return { errors: [{ field: 'csv', message: 'A file can contain at most 500 adjustments.' }] };
+  }
+
+  const seenSkus = new Set();
+  const rows = [];
+  const errors = [];
+  records.slice(1).forEach((record, index) => {
+    const line = index + 2;
+    if (record.length !== 3) {
+      errors.push({ field: `line ${line}`, message: 'Each row must contain exactly three columns.' });
+      return;
+    }
+    const [rawSku, rawDelta, rawNote] = record;
+    const sku = rawSku.trim();
+    const deltaText = rawDelta.trim();
+    const note = rawNote.trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(sku)) {
+      errors.push({ field: `line ${line}`, message: 'SKU is missing or contains unsupported characters.' });
+      return;
+    }
+    const normalizedSku = sku.toLowerCase();
+    if (seenSkus.has(normalizedSku)) {
+      errors.push({ field: `line ${line}`, message: `SKU ${sku} appears more than once.` });
+      return;
+    }
+    seenSkus.add(normalizedSku);
+    if (!/^-?\d{1,10}$/.test(deltaText)) {
+      errors.push({ field: `line ${line}`, message: 'Quantity delta must be a whole number.' });
+      return;
+    }
+    const quantityDelta = Number(deltaText);
+    if (!Number.isSafeInteger(quantityDelta) ||
+        quantityDelta === 0 ||
+        Math.abs(quantityDelta) > 2_000_000_000) {
+      errors.push({ field: `line ${line}`, message: 'Quantity delta must be non-zero and within the supported limit.' });
+      return;
+    }
+    if (!note || note.length > 500) {
+      errors.push({ field: `line ${line}`, message: 'A reason of 1–500 characters is required.' });
+      return;
+    }
+    rows.push({ line, sku, quantityDelta, note });
+  });
+  if (errors.length) return { errors };
+  return { value: rows };
+}
+
 module.exports = {
   parseInventoryListQuery: (value) => parse(inventoryListQuerySchema, value),
   parseInventoryMovement: (value) => parse(inventoryMovementSchema, value),
   parseReorderThreshold: (value) => parse(reorderThresholdSchema, value),
-  parseInventoryReconciliation: (value) => parse(reconciliationSchema, value)
+  parseInventoryReconciliation: (value) => parse(reconciliationSchema, value),
+  parseInventoryAdjustmentCsv
 };

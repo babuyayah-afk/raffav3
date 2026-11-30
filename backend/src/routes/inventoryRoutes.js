@@ -5,7 +5,8 @@ const {
   parseInventoryListQuery,
   parseInventoryMovement,
   parseReorderThreshold,
-  parseInventoryReconciliation
+  parseInventoryReconciliation,
+  parseInventoryAdjustmentCsv
 } = require('../validators/inventoryValidator');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -110,6 +111,56 @@ function createInventoryRouter({
         return res.status(201).json(result);
       } catch (error) {
         return writeFailure(res, error, logger, 'record inventory movement');
+      }
+    });
+
+  router.post('/api/admin/inventory/bulk-adjustments/preview',
+    limiters.admin, requireAdmin,
+    requirePermission('apparel.inventory.write'), async (req, res) => {
+      const parsed = parseInventoryAdjustmentCsv(req.body?.csv);
+      if (parsed.errors) {
+        return res.status(422).json({ error: 'validation_failed', details: parsed.errors });
+      }
+      try {
+        const result = await repository.previewBulkAdjustments(req.adminUser.id, parsed.value);
+        return res.json(result);
+      } catch (error) {
+        return writeFailure(res, error, logger, 'preview bulk inventory adjustments');
+      }
+    });
+
+  router.post('/api/admin/inventory/bulk-adjustments',
+    limiters.admin, requireAdmin,
+    requirePermission('apparel.inventory.write'), async (req, res) => {
+      const parsed = parseInventoryAdjustmentCsv(req.body?.csv);
+      if (parsed.errors) {
+        return res.status(422).json({ error: 'validation_failed', details: parsed.errors });
+      }
+      const id = requestId(req);
+      if (!id) {
+        return res.status(422).json({
+          error: 'validation_failed',
+          message: 'A unique request ID is required for this import.'
+        });
+      }
+      try {
+        const result = await repository.applyBulkAdjustments(req.adminUser.id, parsed.value, id);
+        return res.status(result.replayed ? 200 : 201).json(result);
+      } catch (error) {
+        return writeFailure(res, error, logger, 'apply bulk inventory adjustments');
+      }
+    });
+
+  router.get('/api/admin/inventory/alerts', limiters.admin, requireAdmin,
+    requirePermission('apparel.inventory.read'), async (req, res) => {
+      try {
+        return res.json({ items: await repository.listActiveAlerts(req.adminUser.id) });
+      } catch (error) {
+        logger.error('Failed to list apparel inventory alerts:', error);
+        return res.status(500).json({
+          error: 'internal_error',
+          message: 'Inventory alerts are temporarily unavailable.'
+        });
       }
     });
 

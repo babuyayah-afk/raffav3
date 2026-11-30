@@ -6,7 +6,8 @@ const {
   parseInventoryListQuery,
   parseInventoryMovement,
   parseReorderThreshold,
-  parseInventoryReconciliation
+  parseInventoryReconciliation,
+  parseInventoryAdjustmentCsv
 } = require('../src/validators/inventoryValidator');
 
 const variantId = 'c0d80f1e-1e1f-4d01-a7e9-e146bf507ff0';
@@ -54,4 +55,23 @@ test('reorder thresholds and physical counts are non-negative bounded integers',
     countedQuantity: -1,
     note: 'Cycle count'
   }).errors);
+});
+
+test('CSV inventory adjustments preserve quoted notes and reject malformed quoting and duplicate SKUs', () => {
+  const parsed = parseInventoryAdjustmentCsv(
+    'sku,quantity_delta,note\r\nJKT-BLK-M,-2,"Cycle count, ""verified"""\r\n'
+  );
+  assert.deepEqual(parsed.value, [{
+    line: 2,
+    sku: 'JKT-BLK-M',
+    quantityDelta: -2,
+    note: 'Cycle count, "verified"'
+  }]);
+
+  assert.match(parseInventoryAdjustmentCsv(
+    'sku,quantity_delta,note\nJKT-BLK-M,1,un"closed\n'
+  ).errors[0].message, /quoted CSV field must start/);
+  assert.match(parseInventoryAdjustmentCsv(
+    'sku,quantity_delta,note\nJKT-BLK-M,1,First\njkt-blk-m,2,Second\n'
+  ).errors[0].message, /appears more than once/);
 });

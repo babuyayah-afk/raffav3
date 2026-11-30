@@ -42,6 +42,7 @@ const { createInquiryNotifier } = require('./services/inquiryNotifications');
 const { createScheduledProductPublisher } = require('./services/scheduledProductPublisher');
 const { createDarajaMpesa } = require('./services/darajaMpesa');
 const { createApparelCheckoutExpiry } = require('./services/apparelCheckoutExpiry');
+const { createInventoryAlerts } = require('./services/inventoryAlerts');
 const { createSupabaseAdminAuth } = require('./services/supabaseAdminAuth');
 
 const app = express();
@@ -70,6 +71,7 @@ let adminAuthDatabase = null;
 configureSecurity(app, allowedOrigins);
 app.use('/public/inquiries', express.json({ limit: '8mb' }));
 app.use('/api/admin/media', express.json({ limit: '8mb' }));
+app.use('/api/admin/inventory/bulk-adjustments', express.json({ limit: '6mb' }));
 app.use(express.json({ limit: '100kb' }));
 app.use('/api/admin', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -894,9 +896,13 @@ if (websiteDataProvider === 'supabase') {
   const apparelCheckoutExpiry = createApparelCheckoutExpiry({
     repository: deliveryRepository
   });
+  const inventoryAlerts = createInventoryAlerts({
+    repository: inventoryRepository
+  });
   app.locals.inquiryWorker = inquiryNotifier;
   app.locals.scheduledProductPublisher = scheduledProductPublisher;
   app.locals.apparelCheckoutExpiry = apparelCheckoutExpiry;
+  app.locals.inventoryAlerts = inventoryAlerts;
   app.locals.darajaMpesa = mpesa;
   app.use(createWebsiteDataRouter({
     repository: websiteRepository,

@@ -33,6 +33,7 @@ const db = require('./src/db');
 app.locals.inquiryWorker?.start();
 app.locals.scheduledProductPublisher?.start();
 app.locals.apparelCheckoutExpiry?.start();
+app.locals.inventoryAlerts?.start();
 
 const server = app.listen(config.port, () => {
 	console.info(`RAFA Events backend listening on port ${config.port}`);
@@ -47,6 +48,7 @@ function shutdown(signal) {
 	app.locals.inquiryWorker?.stop();
 	app.locals.scheduledProductPublisher?.stop();
 	app.locals.apparelCheckoutExpiry?.stop();
+	app.locals.inventoryAlerts?.stop();
 	console.info(`Received ${signal}; shutting down gracefully.`);
 
 	shutdownTimeout = setTimeout(() => {

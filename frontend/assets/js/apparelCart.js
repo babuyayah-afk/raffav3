@@ -544,13 +544,26 @@
         return;
       }
       if (order.status === 'cancelled') {
-        $('#mpesaPromptMessage').textContent = 'This unpaid order has expired and its stock reservation was released. Start a new checkout from your bag.';
+        $('#mpesaPromptMessage').textContent =
+          'This order was cancelled and its stock reservation was released. Contact RAFA if you need help with payment or refund status.';
         $('#retryMpesaPrompt').hidden = true;
+        return;
+      }
+      if (['paid', 'packed', 'shipped', 'delivered', 'returned'].includes(order.status)) {
+        showReceipt(order);
+        return;
+      }
+      if (!order.paymentAttemptStatus) {
+        $('#mpesaPromptMessage').textContent =
+          'No M-Pesa prompt is recorded for this order yet. You can request one now.';
+        $('#retryMpesaPrompt').textContent = 'Send M-Pesa prompt';
+        $('#retryMpesaPrompt').hidden = false;
         return;
       }
       if (order.paymentAttemptStatus === 'failed') {
         $('#mpesaPromptMessage').textContent =
           'The last M-Pesa attempt did not complete. You can safely request another prompt.';
+        $('#retryMpesaPrompt').textContent = 'Send another M-Pesa prompt';
         $('#retryMpesaPrompt').hidden = false;
         return;
       }
@@ -573,7 +586,14 @@
     const heading = document.createElement('strong');
     heading.textContent = `Payment verified · ${order.orderNumber}`;
     const text = document.createElement('p');
-    text.textContent = 'Daraja confirmed your M-Pesa payment. RAFA will prepare your order.';
+    const statusMessage = {
+      paid: 'RAFA will prepare your order.',
+      packed: 'Your order is packed.',
+      shipped: 'Your order has shipped.',
+      delivered: 'Your order has been delivered.',
+      returned: 'Your order was returned.'
+    }[order.status] || 'RAFA will prepare your order.';
+    text.textContent = `Daraja confirmed your M-Pesa payment. ${statusMessage}`;
     confirmation.replaceChildren(heading, text);
     const address = [
       $('#deliveryAddress').value.trim(),

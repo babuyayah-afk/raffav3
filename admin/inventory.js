@@ -18,7 +18,9 @@
     page: 1,
     total: 0,
     requestSequence: 0,
-    selectedVariant: null
+    selectedVariant: null,
+    pendingCsv: '',
+    pendingRequestId: null
   };
 
   function node(tag, className, text) {
@@ -71,6 +73,10 @@
               <option value="in_stock">In stock</option>
             </select>
           </label>
+          <button class="catalogue-button" id="inventoryCsvTemplate" type="button">CSV template</button>
+          <label class="inventory-file-label">Bulk adjustments (CSV)
+            <input id="inventoryCsvFile" type="file" accept=".csv,text/csv" aria-label="Choose inventory adjustment CSV">
+          </label>
           <button class="catalogue-button" id="inventoryRefresh" type="button">Refresh</button>
         </div>
         <div class="inventory-summary" aria-label="Inventory summary">
@@ -79,6 +85,13 @@
           <article><span>Unavailable</span><strong id="inventoryOutOfStockCount">0</strong></article>
         </div>
         <p class="inventory-status" id="inventoryStatus" role="status" aria-live="polite"></p>
+        <section class="inventory-alerts" aria-labelledby="inventoryAlertsTitle">
+          <div class="inventory-alerts-heading">
+            <h3 id="inventoryAlertsTitle">Active low-stock alerts</h3>
+            <p id="inventoryAlertsStatus" role="status" aria-live="polite">Loading alerts…</p>
+          </div>
+          <ul id="inventoryAlertRows" class="inventory-alert-list"></ul>
+        </section>
         <div class="inventory-table-wrap">
           <table class="inventory-table">
             <thead><tr>
@@ -159,6 +172,29 @@
             </table></div>
           </div>
         </div>
+      </dialog>
+      <dialog class="catalogue-dialog inventory-dialog inventory-import-dialog" id="inventoryBulkPreviewDialog" aria-labelledby="inventoryBulkPreviewTitle">
+        <div class="catalogue-dialog-form">
+          <header class="catalogue-dialog-header">
+            <div><h2 id="inventoryBulkPreviewTitle">Preview bulk adjustments</h2><p id="inventoryBulkSummary"></p></div>
+            <button class="catalogue-button" type="button" data-inventory-close="inventoryBulkPreviewDialog">Close</button>
+          </header>
+          <div class="catalogue-dialog-content">
+            <p class="catalogue-form-status" id="inventoryImportStatus" role="status" aria-live="polite"></p>
+            <div class="inventory-import-table-wrap">
+              <table class="inventory-history-table">
+                <thead><tr><th>Line</th><th>SKU</th><th>Change</th><th>On hand</th><th>Reserved</th><th>After</th><th>Result</th></tr></thead>
+                <tbody id="inventoryImportRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <footer class="catalogue-sticky-save">
+            <span></span><div class="catalogue-form-actions">
+              <button class="catalogue-button" type="button" data-inventory-close="inventoryBulkPreviewDialog">Cancel</button>
+              <button class="catalogue-button catalogue-button--primary" id="inventoryImportApply" type="button" disabled>Apply adjustments</button>
+            </div>
+          </footer>
+        </div>
       </dialog>`;
     bindEvents();
   }
@@ -200,11 +236,132 @@
         result.summary.outOfStock.toLocaleString('en-KE');
       renderItems(result.meta || {});
       status(`${state.total.toLocaleString('en-KE')} variant${state.total === 1 ? '' : 's'} found.`);
+      await loadAlerts();
     } catch (error) {
       if (sequence !== state.requestSequence) return;
       state.items = [];
       renderItems({});
       status(error.message, 'error');
+    }
+  }
+
+  async function loadAlerts() {
+    const list = root.querySelector('#inventoryAlertRows');
+    const alertStatus = root.querySelector('#inventoryAlertsStatus');
+    list.replaceChildren();
+    try {
+      const result = await request('/api/admin/inventory/alerts');
+      if (!result || !Array.isArray(result.items)) {
+        throw new Error('The inventory alerts service returned an invalid response.');
+      }
+      result.items.forEach((alert) => {
+        const row = node('li', 'inventory-alert-item');
+        row.append(node('strong', '', `${alert.productName} · ${alert.sku}`));
+        row.append(node('span', '', `${alert.quantityAvailable} available · reorder at ${alert.reorderThreshold}`));
+        const emailState = alert.emailStatus === 'sent'
+          ? 'Email notification sent.'
+          : alert.emailStatus === 'failed'
+            ? `Email delivery failed after ${alert.emailAttempts} attempts.${alert.emailError ? ` ${alert.emailError}` : ''}`
+            : 'Email notification pending.';
+        row.append(node('small', 'inventory-alert-email', emailState));
+        list.append(row);
+      });
+      alertStatus.textContent = result.items.length
+        ? `${result.items.length} active alert${result.items.length === 1 ? '' : 's'}.`
+        : 'No active low-stock alerts.';
+      delete alertStatus.dataset.kind;
+    } catch (error) {
+      alertStatus.textContent = error.message;
+      alertStatus.dataset.kind = 'error';
+    }
+  }
+
+  function showCsvTemplate() {
+    const blob = new Blob(['sku,quantity_delta,note\r\nSKU-EXAMPLE,5,Stock count adjustment\r\n'], {
+      type: 'text/csv;charset=utf-8'
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'inventory-adjustments-template.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function previewCsv(file) {
+    if (!file) return;
+    if (file.size > 1_000_000) {
+      status('Choose a CSV file no larger than 1 MB.', 'error');
+      return;
+    }
+    try {
+      const csv = await file.text();
+      const result = await request('/api/admin/inventory/bulk-adjustments/preview', {
+        method: 'POST',
+        body: JSON.stringify({ csv })
+      });
+      if (!result || !Array.isArray(result.items) || typeof result.valid !== 'boolean') {
+        throw new Error('The bulk adjustment preview returned an invalid response.');
+      }
+      state.pendingCsv = csv;
+      state.pendingRequestId = null;
+      const rows = root.querySelector('#inventoryImportRows');
+      rows.replaceChildren();
+      result.items.forEach((item) => {
+        const row = node('tr');
+        row.append(node('td', '', String(item.line)));
+        row.append(node('td', 'inventory-sku', item.sku));
+        row.append(node('td', '', item.quantityDelta === null ? '—' : `${item.quantityDelta > 0 ? '+' : ''}${item.quantityDelta}`));
+        row.append(node('td', '', item.quantityOnHand === null ? '—' : String(item.quantityOnHand)));
+        row.append(node('td', '', item.reservedQuantity === null ? '—' : String(item.reservedQuantity)));
+        row.append(node('td', '', item.resultingQuantity === null ? '—' : String(item.resultingQuantity)));
+        row.append(node('td', 'inventory-import-result', item.valid ? 'Ready' : item.error));
+        if (!item.valid) row.dataset.invalid = 'true';
+        rows.append(row);
+      });
+      root.querySelector('#inventoryBulkSummary').textContent =
+        `${result.validCount} valid · ${result.errorCount} errors · ${result.total} total`;
+      root.querySelector('#inventoryImportStatus').textContent = result.valid
+        ? 'Review each row before applying. Adjustments are recorded together as one atomic batch.'
+        : 'Fix the invalid rows in the CSV and preview it again.';
+      root.querySelector('#inventoryImportStatus').dataset.kind = result.valid ? 'success' : 'error';
+      root.querySelector('#inventoryImportApply').disabled = !result.valid || !state.canWrite;
+      root.querySelector('#inventoryBulkPreviewDialog').showModal();
+    } catch (error) {
+      status(error.message, 'error');
+    }
+  }
+
+  async function applyCsv() {
+    const applyButton = root.querySelector('#inventoryImportApply');
+    if (!state.pendingCsv || !state.canWrite || applyButton.disabled) return;
+    if (!state.pendingRequestId) {
+      if (!window.crypto?.randomUUID) {
+        root.querySelector('#inventoryImportStatus').textContent =
+          'This browser cannot create a secure request ID. Update the browser before applying.';
+        return;
+      }
+      state.pendingRequestId = window.crypto.randomUUID();
+    }
+    applyButton.disabled = true;
+    root.querySelector('#inventoryImportStatus').textContent = 'Applying adjustments…';
+    try {
+      const result = await request('/api/admin/inventory/bulk-adjustments', {
+        method: 'POST',
+        headers: { 'X-Request-Id': state.pendingRequestId },
+        body: JSON.stringify({ csv: state.pendingCsv })
+      });
+      root.querySelector('#inventoryBulkPreviewDialog').close();
+      state.pendingCsv = '';
+      state.pendingRequestId = null;
+      status(result.replayed
+        ? 'This batch was already applied; no duplicate stock movements were created.'
+        : `${result.applied} adjustment${result.applied === 1 ? '' : 's'} applied.`, 'success');
+      await loadInventory();
+    } catch (error) {
+      root.querySelector('#inventoryImportStatus').textContent = error.message;
+      root.querySelector('#inventoryImportStatus').dataset.kind = 'error';
+      applyButton.disabled = false;
     }
   }
 
@@ -474,6 +631,13 @@
       loadInventory();
     });
     root.querySelector('#inventoryRefresh').addEventListener('click', loadInventory);
+    root.querySelector('#inventoryCsvTemplate').addEventListener('click', showCsvTemplate);
+    root.querySelector('#inventoryCsvFile').addEventListener('change', (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (file) previewCsv(file);
+    });
+    root.querySelector('#inventoryImportApply').addEventListener('click', applyCsv);
     root.querySelector('#inventoryPrevious').addEventListener('click', () => {
       if (state.page > 1) {
         state.page -= 1;
@@ -517,12 +681,17 @@
     const permissions = new Set(user?.permissions || []);
     state.canRead = permissions.has('apparel.inventory.read');
     state.canWrite = permissions.has('apparel.inventory.write');
+    root.querySelector('#inventoryCsvFile').disabled = !state.canWrite;
+    root.querySelector('#inventoryImportApply').disabled =
+      !state.canWrite || !state.pendingCsv;
   });
   window.addEventListener('rafa-admin-signed-out', () => {
     state.requestSequence += 1;
     state.authenticated = false;
     state.canRead = false;
     state.canWrite = false;
+    root.querySelector('#inventoryCsvFile').disabled = true;
+    root.querySelector('#inventoryImportApply').disabled = true;
     state.items = [];
     state.total = 0;
     state.selectedVariant = null;
@@ -534,6 +703,11 @@
     root.querySelector('#inventoryMovementDialog').close();
     root.querySelector('#inventoryReconcileDialog').close();
     root.querySelector('#inventoryHistoryDialog').close();
+    root.querySelector('#inventoryBulkPreviewDialog').close();
+    root.querySelector('#inventoryAlertRows').replaceChildren();
+    root.querySelector('#inventoryAlertsStatus').textContent = 'Sign in to view alerts.';
+    state.pendingCsv = '';
+    state.pendingRequestId = null;
   });
   window.addEventListener('rafa-apparel-inventory-opened', loadInventory);
 })();
