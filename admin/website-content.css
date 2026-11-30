@@ -260,8 +260,9 @@
   .website-content-view { padding-inline: 28px; }
 }
 @media (max-width: 700px) {
-  .website-content-view { padding: 14px 10px 24px; }
-  .website-content-heading { flex-direction: column; }
+  .website-content-view { padding: 10px 8px 18px; }
+  .website-content-heading { flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  .website-content-heading h1 { font-size: 20px; }
   .website-manager-panel { padding: 12px; }
   .website-demo-notice { padding: 12px; }
   .website-array-grid { grid-template-columns: minmax(0, 1fr); }

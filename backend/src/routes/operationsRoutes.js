@@ -33,6 +33,14 @@ function errorResponse(res, error, logger, operation) {
       : error.code === '23505' ? 409
         : error.code === '22023' ? 422
           : 500;
+  const message = status === 422 &&
+    error.message.endsWith('Payment exceeds the outstanding balance.')
+    ? 'Payment amount exceeds the outstanding balance.'
+    : status === 403 ? 'You do not have permission to perform this action.'
+      : status === 404 ? 'The requested record was not found.'
+        : status === 409 ? 'A record with these details already exists.'
+          : status === 422 ? error.message
+            : 'The operation could not be completed.';
   if (status === 500) logger.error(`Failed to ${operation}.`, error);
   return res.status(status).json({
     data: null,
@@ -42,11 +50,7 @@ function errorResponse(res, error, logger, operation) {
           : status === 409 ? 'conflict'
             : status === 422 ? 'invalid_request'
               : 'internal_error',
-      message: status === 403 ? 'You do not have permission to perform this action.'
-        : status === 404 ? 'The requested record was not found.'
-          : status === 409 ? 'A record with these details already exists.'
-            : status === 422 ? error.message
-              : 'The operation could not be completed.'
+      message
     },
     meta: {}
   });

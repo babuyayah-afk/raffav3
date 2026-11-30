@@ -68,7 +68,7 @@
     $('#userManagementRecovery').hidden = true;
     $('#userManagementAuthTitle').textContent = 'Administrator sign-in';
     $('#userManagementAuthDescription').textContent =
-      'Use an owner account and MFA to manage administrator access.';
+      'Sign in with an active administrator account and complete MFA.';
   }
 
   function showMfaChallenge(mode, setup = null) {
@@ -139,13 +139,16 @@
       return;
     }
     window.dispatchEvent(new CustomEvent('rafa-admin-authenticated', { detail: { user } }));
-    if (user.role !== 'owner') {
-      showDenied();
-      setStatus();
-      return;
-    }
+    const isOwner = user.role === 'owner';
+    const canManageAllSessions = user.permissions?.includes('security.sessions.manage_all');
+    $('#userInviteCard').hidden = !isOwner;
+    $('#userDirectoryCard').hidden = !isOwner;
+    $('#securityPolicyCard').hidden = !user.permissions?.includes('security.policy.manage');
+    $('#securitySessionsScope').querySelector('option[value="all"]').hidden = !canManageAllSessions;
+    if (!canManageAllSessions) $('#securitySessionsScope').value = 'mine';
     showContent();
-    await loadDirectory();
+    await loadSecurityCenter();
+    if (isOwner) await loadDirectory();
   }
 
   function roleLabel(role) {
@@ -175,6 +178,11 @@
     return Number.isNaN(date.getTime()) ? value || '—' : date.toLocaleDateString();
   }
 
+  function formatDateTime(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value || '—' : date.toLocaleString();
+  }
+
   function createCell(text, className = '') {
     const cell = document.createElement('td');
     if (className) cell.className = className;
@@ -193,6 +201,126 @@
     });
     select.value = selectedKey;
     return select;
+  }
+
+  function renderSecuritySessions(items = []) {
+    const sessionRows = $('#securitySessionRows');
+    sessionRows.replaceChildren();
+    if (!items.length) {
+      const row = document.createElement('tr');
+      const empty = createCell('No session records found.', 'user-directory-empty');
+      empty.colSpan = 7;
+      row.append(empty);
+      sessionRows.append(row);
+      return;
+    }
+
+    items.forEach((session) => {
+      const row = document.createElement('tr');
+      row.append(createCell(session.current
+        ? 'This device'
+        : session.email || session.userId.slice(0, 8)));
+      row.append(createCell(session.device || 'Unknown'));
+      row.append(createCell(`${session.browser || 'Unknown'} / ${session.operatingSystem || 'Unknown'}`));
+      row.append(createCell(formatDateTime(session.lastActivityAt)));
+      row.append(createCell(formatDateTime(session.expiresAt)));
+      const statusCell = document.createElement('td');
+      const statusLabel = document.createElement('span');
+      statusLabel.className = `security-session-status${session.status === 'active' ? '' : ' security-session-status--ended'}`;
+      statusLabel.textContent = session.status;
+      statusCell.append(statusLabel);
+      if (session.current) {
+        const currentLabel = document.createElement('span');
+        currentLabel.className = 'security-session-current';
+        currentLabel.textContent = ' · Current';
+        statusCell.append(currentLabel);
+      }
+      row.append(statusCell);
+
+      const actionCell = document.createElement('td');
+      if (session.status === 'active') {
+        const revoke = document.createElement('button');
+        revoke.type = 'button';
+        revoke.className = 'website-secondary security-session-action';
+        revoke.textContent = session.current ? 'Sign out' : 'Revoke';
+        revoke.addEventListener('click', async () => {
+          const target = session.current ? 'this session' : 'this administrator session';
+          if (!window.confirm(`End ${target}? The action takes effect immediately.`)) return;
+          revoke.disabled = true;
+          try {
+            const result = await window.rafaAdminStepUp.run(() =>
+              request(`/api/admin/auth/sessions/${encodeURIComponent(session.sessionRef)}/revoke`, {
+                method: 'POST'
+              })
+            );
+            if (result.current) {
+              window.dispatchEvent(new CustomEvent('rafa-admin-signed-out'));
+              setStatus('This session was revoked. Sign in again to continue.', 'success');
+            } else {
+              setStatus(result.supabaseTokenRevoked
+                ? 'Session revoked.'
+                : 'Application access was revoked; Supabase token sign-out could not be confirmed.',
+              result.supabaseTokenRevoked ? 'success' : 'error');
+              await loadSecurityCenter();
+            }
+          } catch (error) {
+            console.error('Unable to revoke administrator session:', error);
+            setStatus(error.message, 'error');
+            revoke.disabled = false;
+          }
+        });
+        actionCell.append(revoke);
+      } else {
+        actionCell.textContent = '—';
+      }
+      row.append(actionCell);
+      sessionRows.append(row);
+    });
+  }
+
+  function renderSecurityEvents(events = []) {
+    const eventRows = $('#securityEventRows');
+    eventRows.replaceChildren();
+    if (!events.length) {
+      const row = document.createElement('tr');
+      const empty = createCell('No recent security events.', 'user-directory-empty');
+      empty.colSpan = 4;
+      row.append(empty);
+      eventRows.append(row);
+      return;
+    }
+    events.forEach((event) => {
+      const row = document.createElement('tr');
+      row.append(createCell(formatDateTime(event.created_at)));
+      row.append(createCell(event.action.replace(/^admin\./, '').replaceAll('.', ' ')));
+      row.append(createCell(event.entity_type === 'admin_security_policy'
+        ? 'Policy'
+        : event.entity_id || '—'));
+      row.append(createCell(event.after_data?.reason ||
+        (event.action.includes('policy') ? 'Policy change' : event.after_data?.status || 'Recorded')));
+      eventRows.append(row);
+    });
+  }
+
+  async function loadSecurityCenter() {
+    try {
+      const query = new URLSearchParams({ scope: $('#securitySessionsScope').value || 'mine' });
+      const sessions = await request(`/api/admin/auth/sessions?${query}`);
+      renderSecuritySessions(Array.isArray(sessions?.items) ? sessions.items : []);
+      const events = await request('/api/admin/auth/security/events');
+      renderSecurityEvents(Array.isArray(events?.items) ? events.items : []);
+      if (!$('#securityPolicyCard').hidden) {
+        const response = await request('/api/admin/auth/security/policy');
+        $('#securityIdleTimeout').value = response.data.inactivityTimeoutMinutes;
+        $('#securityMaxLifetime').value = response.data.maximumSessionLifetimeHours;
+        $('#securityHistoryRetention').value = response.data.sessionHistoryRetentionDays;
+        $('#securityPersistentLogin').checked = response.data.persistentLoginEnabled;
+      }
+    } catch (error) {
+      console.error('Unable to load administrator security data:', error);
+      if (error.status === 401) showSignIn();
+      setStatus(error.message, 'error');
+    }
   }
 
   function renderUsers() {
@@ -402,7 +530,8 @@
         method: 'POST',
         body: JSON.stringify({
           email: $('#userManagementEmail').value.trim(),
-          password: $('#userManagementPassword').value
+          password: $('#userManagementPassword').value,
+          rememberMe: $('#userManagementRemember').checked
         })
       });
       $('#userManagementPassword').value = '';
@@ -478,6 +607,36 @@
     if (page < Math.ceil(total / pageSize)) {
       page += 1;
       loadDirectory();
+    }
+  });
+  $('#securitySessionsScope').addEventListener('change', loadSecurityCenter);
+  $('#securitySessionsRefresh').addEventListener('click', loadSecurityCenter);
+  $('#securityPolicyForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = $('#securityPolicySave');
+    submit.disabled = true;
+    submit.textContent = 'Saving…';
+    try {
+      await window.rafaAdminStepUp.run(() =>
+        request('/api/admin/auth/security/policy', {
+          method: 'PUT',
+          body: JSON.stringify({
+            inactivityTimeoutMinutes: Number($('#securityIdleTimeout').value),
+            maximumSessionLifetimeHours: Number($('#securityMaxLifetime').value),
+            sessionHistoryRetentionDays: Number($('#securityHistoryRetention').value),
+            persistentLoginEnabled: $('#securityPersistentLogin').checked
+          })
+        })
+      );
+      await loadSecurityCenter();
+      window.dispatchEvent(new CustomEvent('rafa-admin-policy-updated'));
+      setStatus('Security policy updated.', 'success');
+    } catch (error) {
+      console.error('Unable to update administrator security policy:', error);
+      setStatus(error.message, 'error');
+    } finally {
+      submit.disabled = false;
+      submit.textContent = 'Save policy';
     }
   });
   inviteForm.addEventListener('submit', async (event) => {

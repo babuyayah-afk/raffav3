@@ -24,6 +24,14 @@ const publicFiles = [
   'user-management.js',
   'operations.css',
   'operations.js',
+  'catalogue.css',
+  'catalogue.js',
+  'inventory.css',
+  'inventory.js',
+  'orders.css',
+  'orders.js',
+  'delivery.css',
+  'delivery.js',
   'admin-step-up.js',
   'testimonial-admin.js'
 ];

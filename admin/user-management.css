@@ -124,14 +124,89 @@
 .user-directory-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 12px; }
 .user-directory-pagination span { min-width: 88px; color: var(--muted); font-size: 10px; text-align: center; }
 .user-directory-pagination button:disabled { opacity: 0.5; cursor: not-allowed; }
+.user-management-checkbox {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted) !important;
+  font-size: 10px !important;
+  font-weight: 500 !important;
+}
+.user-management-checkbox input {
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--orange);
+}
+.security-session-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.security-session-controls label { color: var(--muted); font-size: 10px; }
+.security-session-controls select,
+.security-policy-form input[type="number"] {
+  min-height: 33px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--ink);
+  background: var(--card);
+  font: inherit;
+}
+.security-policy-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(130px, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+}
+.security-policy-form > label:not(.user-management-checkbox) {
+  display: grid;
+  gap: 5px;
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 600;
+}
+.security-policy-form input[type="number"] { width: 100%; }
+.security-policy-form .page-primary-button { min-height: 33px; white-space: nowrap; }
+.security-session-table { min-width: 900px; }
+.security-events-table { min-width: 650px; }
+.security-session-status {
+  display: inline-flex;
+  padding: 4px 7px;
+  border-radius: 99px;
+  color: #24734b;
+  background: #e7f5ed;
+  font-size: 9px;
+  text-transform: capitalize;
+}
+.security-session-status--ended {
+  color: var(--muted);
+  background: var(--canvas);
+}
+.security-session-current { color: var(--orange); font-weight: 700; }
+.security-session-action:disabled { opacity: 0.5; cursor: not-allowed; }
+body.dark-mode .security-session-status {
+  color: #b7ebcb;
+  background: #203a2e;
+}
+body.dark-mode .security-session-status--ended {
+  color: var(--muted);
+  background: var(--canvas);
+}
 @media (max-width: 900px) {
   .user-invite-form { grid-template-columns: repeat(2, minmax(145px, 1fr)); }
+  .security-policy-form { grid-template-columns: repeat(2, minmax(145px, 1fr)); }
 }
 @media (max-width: 600px) {
-  .user-management-view { padding: 14px 12px 22px; }
-  .user-management-heading { align-items: center; }
+  .user-management-view { padding: 10px 8px 18px; }
+  .user-management-heading { align-items: center; gap: 8px; margin-bottom: 10px; }
+  .user-management-heading h1 { font-size: 20px; }
   .user-invite-form { grid-template-columns: 1fr; }
   .user-invite-form .page-primary-button { width: 100%; }
+  .security-session-controls { flex-wrap: wrap; justify-content: flex-start; }
+  .security-policy-form { grid-template-columns: 1fr; }
+  .security-policy-form .page-primary-button { width: 100%; }
   .user-management-card { padding: 12px; }
   .user-profile-details { grid-template-columns: 1fr; }
 }

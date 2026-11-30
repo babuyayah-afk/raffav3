@@ -10,10 +10,15 @@ const customerId = '6f15f564-2dc3-41c5-a34f-21ed974a6688';
 const bookingId = '7f15f564-2dc3-41c5-a34f-21ed974a6688';
 const calls = [];
 let createBookingResult;
+let recordPaymentError;
 const repository = {
   async listCustomers(filters) {
     calls.push(['listCustomers', filters]);
     return { items: [], total: 0 };
+  },
+  async recordPayment() {
+    if (recordPaymentError) throw recordPaymentError;
+    return { id: bookingId };
   },
   async createBooking(id, booking, requestId) {
     calls.push(['createBooking', id, booking, requestId]);
@@ -202,6 +207,32 @@ test('booking conflicts require a reason and a retry is audited through the repo
   assert.equal(savedCall[1], actorId);
   assert.equal(savedCall[2].overrideReason, 'Client confirmed the schedule.');
   assert.equal(savedCall[3], '6f15f564-2dc3-41c5-a34f-21ed974a6688');
+});
+
+test('overpayment errors are clear without exposing Supabase error context', async () => {
+  recordPaymentError = Object.assign(
+    new Error('Supabase record booking payment failed: Payment exceeds the outstanding balance.'),
+    { code: '22023' }
+  );
+  const response = await fetch(`${apiBase}/api/admin/bookings/${bookingId}/payments`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-admin': 'yes',
+      'x-permissions': 'bookings.write'
+    },
+    body: JSON.stringify({
+      paymentType: 'deposit',
+      amountMinor: 600000,
+      method: 'cash',
+      reference: 'test-overpayment'
+    })
+  });
+  const result = await response.json();
+
+  assert.equal(response.status, 422);
+  assert.equal(result.error.message, 'Payment amount exceeds the outstanding balance.');
+  recordPaymentError = null;
 });
 
 test('summary hides counts the administrator cannot read', async () => {

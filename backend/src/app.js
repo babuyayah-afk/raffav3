@@ -26,11 +26,22 @@ const { createWebsiteDataRouter } = require('./routes/websiteDataRoutes');
 const { createShowcaseRouter } = require('./routes/showcaseRoutes');
 const { createInquiryRouter } = require('./routes/inquiryRoutes');
 const { createOperationsRouter } = require('./routes/operationsRoutes');
+const { createProductCatalogRouter } = require('./routes/productCatalogRoutes');
+const { createInventoryRouter } = require('./routes/inventoryRoutes');
+const { createOrderRouter } = require('./routes/orderRoutes');
+const { createDeliveryRouter } = require('./routes/deliveryRoutes');
 const { createWebsiteRepository } = require('./repositories/websiteRepository');
 const { createShowcaseRepository } = require('./repositories/showcaseRepository');
 const { createInquiryRepository } = require('./repositories/inquiryRepository');
 const { createOperationsRepository } = require('./repositories/operationsRepository');
+const { createProductCatalogRepository } = require('./repositories/productCatalogRepository');
+const { createInventoryRepository } = require('./repositories/inventoryRepository');
+const { createOrderRepository } = require('./repositories/orderRepository');
+const { createDeliveryRepository } = require('./repositories/deliveryRepository');
 const { createInquiryNotifier } = require('./services/inquiryNotifications');
+const { createScheduledProductPublisher } = require('./services/scheduledProductPublisher');
+const { createDarajaMpesa } = require('./services/darajaMpesa');
+const { createApparelCheckoutExpiry } = require('./services/apparelCheckoutExpiry');
 const { createSupabaseAdminAuth } = require('./services/supabaseAdminAuth');
 
 const app = express();
@@ -90,6 +101,20 @@ const contactInquiryLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'too_many_requests', message: 'Please try again later.' }
+});
+const checkoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_requests', message: 'Please wait before trying checkout again.' }
+});
+const paymentCallbackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_requests', message: 'Payment callback retries are temporarily limited.' }
 });
 const publicInquiryLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -557,6 +582,7 @@ app.post('/api/admin/auth/login', adminLoginLimiter, requireAllowedOrigin, login
 app.get('/api/admin/auth/session', adminLimiter, (req, res) => {
   const session = getAdminSession(req);
   return res.json({
+    provider: 'sqlite',
     authenticated: Boolean(session && session.authState === 'verified' && session.user.mfaEnabled),
     mfaState: session ? session.authState : null,
     expiresAt: session ? session.expiresAt : null,
@@ -856,8 +882,22 @@ if (websiteDataProvider === 'supabase') {
   const showcaseRepository = createShowcaseRepository(supabaseAdminClient);
   const inquiryRepository = createInquiryRepository(supabaseAdminClient);
   const operationsRepository = createOperationsRepository(supabaseAdminClient);
+  const productCatalogRepository = createProductCatalogRepository(supabaseAdminClient);
+  const inventoryRepository = createInventoryRepository(supabaseAdminClient);
+  const orderRepository = createOrderRepository(supabaseAdminClient);
+  const deliveryRepository = createDeliveryRepository(supabaseAdminClient);
+  const mpesa = createDarajaMpesa();
+  const scheduledProductPublisher = createScheduledProductPublisher({
+    repository: productCatalogRepository
+  });
   const inquiryNotifier = createInquiryNotifier({ repository: inquiryRepository });
+  const apparelCheckoutExpiry = createApparelCheckoutExpiry({
+    repository: deliveryRepository
+  });
   app.locals.inquiryWorker = inquiryNotifier;
+  app.locals.scheduledProductPublisher = scheduledProductPublisher;
+  app.locals.apparelCheckoutExpiry = apparelCheckoutExpiry;
+  app.locals.darajaMpesa = mpesa;
   app.use(createWebsiteDataRouter({
     repository: websiteRepository,
     showcaseRepository,
@@ -898,6 +938,38 @@ if (websiteDataProvider === 'supabase') {
     requirePermission,
     requireAdminStepUp
   }));
+  app.use(createProductCatalogRouter({
+    repository: productCatalogRepository,
+    limiters: { admin: adminLimiter },
+    requireAdmin,
+    requirePermission
+  }));
+  app.use(createInventoryRouter({
+    repository: inventoryRepository,
+    limiters: { admin: adminLimiter },
+    requireAdmin,
+    requirePermission
+  }));
+  app.use(createOrderRouter({
+    repository: orderRepository,
+    limiters: { admin: adminLimiter },
+    requireAdmin,
+    requirePermission
+  }));
+  app.use(createDeliveryRouter({
+    repository: deliveryRepository,
+    mpesa,
+    limiters: {
+      checkout: checkoutLimiter,
+      paymentCallback: paymentCallbackLimiter,
+      admin: adminLimiter
+    },
+    requireAdmin
+  }));
+  app.locals.productCatalogRepository = productCatalogRepository;
+  app.locals.inventoryRepository = inventoryRepository;
+  app.locals.orderRepository = orderRepository;
+  app.locals.deliveryRepository = deliveryRepository;
 }
 
 // POST /api/order-requests
@@ -1209,32 +1281,52 @@ const adminLoginAsset = (file) => (req, res, next) => {
 function requireAdminPage(req, res, next) {
   const rawSessionToken = readCookie(req, ADMIN_SESSION_COOKIE);
   if (!rawSessionToken) return res.redirect(302, '/admin/login');
-  const sessionHash = hashValue(rawSessionToken);
-  try {
-    let active = false;
-    if (adminAuthProvider === 'supabase') {
+  if (adminAuthProvider === 'supabase') {
+    try {
       const session = adminAuthDatabase.prepare(`
-        SELECT sessions.user_id, sessions.last_seen_at, sessions.expires_at,
-          security.totp_enabled
+        SELECT sessions.user_id, sessions.created_at, sessions.last_activity_at,
+          sessions.last_seen_at, sessions.expires_at, security.totp_enabled
         FROM supabase_admin_sessions AS sessions
         JOIN supabase_admin_security AS security ON security.user_id = sessions.user_id
         WHERE sessions.session_hash = ?
           AND sessions.auth_state = 'verified'
-      `).get(sessionHash);
-      const lastSeen = Date.parse(session?.last_seen_at);
-      const expiry = Date.parse(session?.expires_at);
-      active = Boolean(session?.totp_enabled && Number.isFinite(lastSeen) &&
-        Number.isFinite(expiry) && lastSeen + ADMIN_IDLE_TTL_MS > Date.now() &&
-        expiry > Date.now());
-      if (active) {
-        adminAuthDatabase.prepare(
-          'UPDATE supabase_admin_sessions SET last_seen_at = ? WHERE session_hash = ?'
-        ).run(new Date().toISOString(), sessionHash);
-      }
-    } else {
-      const session = getAdminSession(req);
-      active = Boolean(session && session.authState === 'verified' && session.user.mfaEnabled);
+      `).get(hashValue(rawSessionToken));
+      const policy = adminAuthDatabase.prepare(`
+        SELECT inactivity_timeout_minutes, maximum_session_lifetime_hours
+        FROM admin_security_policies
+        WHERE policy_id = 1
+      `).get();
+      const now = Date.now();
+      const createdAt = Date.parse(session?.created_at);
+      const lastActivityAt = Date.parse(session?.last_activity_at || session?.last_seen_at);
+      const expiresAt = Date.parse(session?.expires_at);
+      const active = Boolean(
+        session?.totp_enabled &&
+        Number.isFinite(createdAt) &&
+        Number.isFinite(lastActivityAt) &&
+        Number.isFinite(expiresAt) &&
+        policy &&
+        lastActivityAt + policy.inactivity_timeout_minutes * 60 * 1000 > now &&
+        createdAt + policy.maximum_session_lifetime_hours * 60 * 60 * 1000 > now &&
+        expiresAt > now
+      );
+      if (!active) return res.redirect(302, '/admin/login');
+      adminAuthDatabase.prepare(
+        'UPDATE supabase_admin_sessions SET last_seen_at = ? WHERE session_hash = ?'
+      ).run(new Date(now).toISOString(), hashValue(rawSessionToken));
+      res.set('Cache-Control', 'private, no-store');
+      res.set('X-Robots-Tag', 'noindex, nofollow');
+      return next();
+    } catch (error) {
+      console.error('Unable to verify admin page session:', error);
+      return res.status(503).type('text').send('Administrator sign-in is temporarily unavailable.');
     }
+  }
+  const sessionHash = hashValue(rawSessionToken);
+  try {
+    let active = false;
+    const session = getAdminSession(req);
+    active = Boolean(session && session.authState === 'verified' && session.user.mfaEnabled);
     if (!active) return res.redirect(302, '/admin/login');
     res.set('Cache-Control', 'private, no-store');
     res.set('X-Robots-Tag', 'noindex, nofollow');
@@ -1246,15 +1338,15 @@ function requireAdminPage(req, res, next) {
 }
 
 function requireVerifiedAdminDocument(req, res, next) {
-  (async () => {
-    const session = supabaseAdminAuth
-      ? await supabaseAdminAuth.getSession(req)
-      : getAdminSession(req);
+  if (!supabaseAdminAuth) return requireAdminPage(req, res, next);
+  supabaseAdminAuth.getSession(req).then((session) => {
     if (!session || session.authState !== 'verified' || !session.user.mfaEnabled) {
       return res.redirect(302, '/admin/login');
     }
-    return requireAdminPage(req, res, next);
-  })().catch((error) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    return next();
+  }).catch((error) => {
     console.error('Unable to verify administrator access to the dashboard:', error);
     return res.status(503).type('text').send('Administrator sign-in is temporarily unavailable.');
   });

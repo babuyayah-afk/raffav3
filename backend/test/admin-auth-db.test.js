@@ -46,7 +46,10 @@ test('moves existing Supabase MFA and session state into a separate auth databas
   try {
     process.env.ADMIN_AUTH_DATABASE_PATH = authPath;
     const authDb = openAdminAuthDatabase(businessDb);
-    assert.deepEqual(authDb.prepare('SELECT * FROM supabase_admin_sessions').get(), {
+    assert.deepEqual(authDb.prepare(`
+      SELECT session_hash, user_id, auth_state, tokens_enc, created_at, last_seen_at, expires_at
+      FROM supabase_admin_sessions
+    `).get(), {
       session_hash: 'hash',
       user_id: 'user',
       auth_state: 'verified',
@@ -54,6 +57,26 @@ test('moves existing Supabase MFA and session state into a separate auth databas
       created_at: 'created',
       last_seen_at: 'seen',
       expires_at: 'expires'
+    });
+    const migratedSession = authDb.prepare(`
+      SELECT session_ref, last_activity_at, device, persistent
+      FROM supabase_admin_sessions
+      WHERE session_hash = 'hash'
+    `).get();
+    assert.match(migratedSession.session_ref, /^[0-9a-f-]{36}$/i);
+    assert.equal(migratedSession.last_activity_at, 'seen');
+    assert.equal(migratedSession.device, 'Unknown');
+    assert.equal(migratedSession.persistent, 1);
+    assert.deepEqual(authDb.prepare(`
+      SELECT inactivity_timeout_minutes, maximum_session_lifetime_hours,
+        session_history_retention_days, persistent_login_enabled
+      FROM admin_security_policies
+      WHERE policy_id = 1
+    `).get(), {
+      inactivity_timeout_minutes: 30,
+      maximum_session_lifetime_hours: 12,
+      session_history_retention_days: 365,
+      persistent_login_enabled: 1
     });
     assert.equal(authDb.prepare('SELECT totp_secret_enc FROM supabase_admin_security').get().totp_secret_enc,
       'encrypted-totp');

@@ -15,6 +15,10 @@
   <link rel="stylesheet" href="showcase-admin.css">
   <link rel="stylesheet" href="user-management.css">
   <link rel="stylesheet" href="operations.css">
+  <link rel="stylesheet" href="catalogue.css">
+  <link rel="stylesheet" href="inventory.css">
+  <link rel="stylesheet" href="orders.css">
+  <link rel="stylesheet" href="delivery.css">
   <script src="dashboard.js" defer></script>
   <script src="inbox.js" defer></script>
   <script src="website-content.js" defer></script>
@@ -23,6 +27,10 @@
   <script src="testimonial-admin.js" defer></script>
   <script src="user-management.js" defer></script>
   <script src="operations.js" defer></script>
+  <script src="catalogue.js" defer></script>
+  <script src="inventory.js" defer></script>
+  <script src="orders.js" defer></script>
+  <script src="delivery.js" defer></script>
 </head>
 <body>
   <div class="dashboard-shell">
@@ -33,38 +41,45 @@
       </a>
       <nav class="side-nav" id="sideNav" aria-label="Main navigation">
         <div class="nav-group">
-          <p class="nav-heading">MAIN</p>
+          <p class="nav-heading">OVERVIEW</p>
           <button class="nav-item active" type="button" data-nav="Dashboards"><span class="nav-icon" data-icon="grid"></span><span class="nav-label">Dashboard</span></button>
+        </div>
+        <div class="nav-group">
+          <p class="nav-heading">OPERATIONS</p>
           <button class="nav-item" type="button" data-nav="Inbox"><span class="nav-icon" data-icon="mail"></span><span class="nav-label">Inbox</span><span class="inbox-nav-badge" id="inboxNavUnread" hidden>0</span></button>
-          <button class="nav-item" type="button" data-nav="Website Content"><span class="nav-icon" data-icon="file"></span><span class="nav-label">Website Content</span></button>
-          <button class="nav-item" type="button" data-nav="CMS"><span class="nav-icon" data-icon="edit"></span><span class="nav-label">CMS</span></button>
-          <button class="nav-item" type="button" data-nav="Apparels"><span class="nav-icon" data-icon="shoppingBag"></span><span class="nav-label">Apparels</span></button>
           <button class="nav-item" type="button" data-nav="Customers"><span class="nav-icon" data-icon="users"></span><span class="nav-label">Customers</span></button>
           <button class="nav-item" type="button" data-nav="Quotes"><span class="nav-icon" data-icon="wallet"></span><span class="nav-label">Quotes</span></button>
           <button class="nav-item" type="button" data-nav="Bookings"><span class="nav-icon" data-icon="briefcase"></span><span class="nav-label">Bookings</span></button>
-          <button class="nav-item" type="button" data-nav="Ecommerce"><span class="nav-dot"></span><span class="nav-label">Ecommerce</span></button>
-          <button class="nav-item" type="button" data-nav="Analytics"><span class="nav-dot"></span><span class="nav-label">Analytics</span></button>
-        </div>
-        <div class="nav-group">
-          <p class="nav-heading">MANAGEMENT</p>
-          <button class="nav-item" type="button" data-nav="Settings"><span class="nav-dot"></span><span class="nav-label">Settings</span></button>
-        </div>
-        <div class="nav-group">
-          <p class="nav-heading">PAGES</p>
-          <button class="nav-item" type="button" data-nav="Pages"><span class="nav-icon" data-icon="file"></span><span class="nav-label">Pages</span><span class="new-badge">New</span></button>
-          <button class="nav-item" type="button" data-nav="Task"><span class="nav-icon" data-icon="checkSquare"></span><span class="nav-label">Task</span><span class="new-badge">New</span></button>
-        </div>
-        <div class="nav-group">
-          <p class="nav-heading">APPS</p>
           <button class="nav-item" type="button" data-nav="Calendar"><span class="nav-icon" data-icon="calendar"></span><span class="nav-label">Calendar</span></button>
+        </div>
+        <div class="nav-group">
+          <p class="nav-heading">WEBSITE</p>
+          <button class="nav-item" type="button" data-nav="Website Content"><span class="nav-icon" data-icon="file"></span><span class="nav-label">Website Content</span></button>
+          <button class="nav-item" type="button" data-nav="CMS"><span class="nav-icon" data-icon="edit"></span><span class="nav-label">Showcase &amp; Packages</span></button>
+          <button class="nav-item" type="button" data-nav="Pages"><span class="nav-icon" data-icon="file"></span><span class="nav-label">Pages</span><span class="new-badge">New</span></button>
+        </div>
+        <div class="nav-group">
+          <p class="nav-heading">COMMERCE</p>
+          <button class="nav-item" type="button" data-nav="Apparels"><span class="nav-icon" data-icon="shoppingBag"></span><span class="nav-label">Apparel</span></button>
+          <button class="nav-item" type="button" data-nav="Ecommerce"><span class="nav-dot"></span><span class="nav-label">E-commerce</span></button>
+          <button class="nav-item" type="button" data-nav="Delivery Management"><span class="nav-icon" data-icon="shoppingBag"></span><span class="nav-label">Delivery Management</span></button>
+        </div>
+        <div class="nav-group">
+          <p class="nav-heading">INSIGHTS</p>
+          <button class="nav-item" type="button" data-nav="Analytics"><span class="nav-dot"></span><span class="nav-label">Analytics</span></button>
+          <button class="nav-item" type="button" data-nav="Charts"><span class="nav-icon" data-icon="chart"></span><span class="nav-label">Charts</span></button>
+        </div>
+        <div class="nav-group">
+          <p class="nav-heading">WORKSPACE</p>
+          <button class="nav-item" type="button" data-nav="Task"><span class="nav-icon" data-icon="checkSquare"></span><span class="nav-label">Tasks</span><span class="new-badge">New</span></button>
           <button class="nav-item" type="button" data-nav="Email"><span class="nav-icon" data-icon="mail"></span><span class="nav-label">Email</span></button>
           <button class="nav-item" type="button" data-nav="Chat"><span class="nav-icon" data-icon="message"></span><span class="nav-label">Chat</span></button>
           <button class="nav-item" type="button" data-nav="File Manager"><span class="nav-icon" data-icon="folder"></span><span class="nav-label">File Manager</span></button>
+          <button class="nav-item" type="button" data-nav="Forms"><span class="nav-icon" data-icon="form"></span><span class="nav-label">Forms</span></button>
         </div>
         <div class="nav-group">
-          <p class="nav-heading">WIDGETS</p>
-          <button class="nav-item" type="button" data-nav="Charts"><span class="nav-icon" data-icon="chart"></span><span class="nav-label">Charts</span></button>
-          <button class="nav-item" type="button" data-nav="Forms"><span class="nav-icon" data-icon="form"></span><span class="nav-label">Forms</span></button>
+          <p class="nav-heading">ADMINISTRATION</p>
+          <button class="nav-item" type="button" data-nav="Settings"><span class="nav-dot"></span><span class="nav-label">Settings</span></button>
         </div>
       </nav>
     </aside>
@@ -81,12 +96,16 @@
           <div class="popover-wrap">
             <button class="header-button display-scale-button" id="displayScaleToggle" type="button" data-menu="displayScaleMenu" aria-controls="displayScaleMenu" aria-expanded="false" aria-label="Display size, 100 percent">Aa</button>
             <div class="popover display-scale-menu" id="displayScaleMenu" hidden>
-              <strong>Display size</strong>
-              <div class="display-scale-actions" role="group" aria-label="Adjust admin display size">
+              <div class="display-scale-heading">
+                <div><strong>Display size</strong><small>Adjust the admin workspace</small></div>
+                <output id="displayScaleValue" aria-label="Current display size" aria-live="polite">100%</output>
+              </div>
+              <div class="display-scale-control" role="group" aria-label="Adjust admin display size">
                 <button type="button" id="decreaseDisplayScale" aria-label="Decrease display size">A-</button>
-                <output id="displayScaleValue" aria-live="polite">100%</output>
+                <input id="displayScaleRange" type="range" min="80" max="130" step="10" value="100" aria-label="Display size" aria-valuetext="100 percent">
                 <button type="button" id="increaseDisplayScale" aria-label="Increase display size">A+</button>
               </div>
+              <div class="display-scale-range-labels" aria-hidden="true"><span>Compact</span><span>Large</span></div>
               <button class="display-scale-reset" type="button" id="resetDisplayScale">Reset to default</button>
             </div>
           </div>
@@ -248,6 +267,8 @@
           <section class="operations-calendar" id="operationsCalendar" aria-label="Booking calendar" hidden></section>
           <p class="operations-status" id="operationsStatus" role="status" aria-live="polite"></p>
         </section>
+        <section class="catalogue-view" id="apparelCatalogueView" aria-labelledby="catalogueTitle" hidden></section>
+        <section class="delivery-management-view" id="deliveryManagementView" hidden></section>
         <section class="website-content-view" id="websiteContentView" aria-live="polite" hidden>
           <div class="website-content-heading">
             <div><p class="page-eyebrow">WEBSITE MANAGEMENT</p><h1 id="websiteContentTitle">Website Content</h1><p id="websiteContentDescription">Edit homepage page text and publish changes to the website.</p></div>
@@ -274,10 +295,7 @@
                     <option value="home.stats">Counters</option>
                     <option value="home.services">Services</option>
                     <option value="home.projects">Portfolio scroller</option>
-                  </optgroup>
-                  <optgroup label="Apparels" data-content-group="apparel">
-                    <option value="apparel.catalog">Product catalog</option>
-                    <option value="apparel.newsletter">Newsletter</option>
+                    <option value="apparel.newsletter">Apparel newsletter</option>
                   </optgroup>
                 </select>
                 <p id="websiteContentHelp"></p>
@@ -431,8 +449,8 @@
           <header class="user-management-heading">
             <div>
               <p class="page-eyebrow">SETTINGS</p>
-              <h1 id="userManagementTitle">Administrator accounts</h1>
-              <p>Invite team members, assign a role, and deactivate access when needed.</p>
+              <h1 id="userManagementTitle">Security &amp; access</h1>
+              <p>Review administrator sessions, update access policy, and manage team accounts.</p>
             </div>
             <button class="website-secondary" id="userManagementRefresh" type="button">Refresh</button>
           </header>
@@ -451,12 +469,16 @@
           </section>
           <div class="user-management-auth" id="userManagementAuth" hidden>
             <strong id="userManagementAuthTitle">Administrator sign-in</strong>
-            <p id="userManagementAuthDescription">Use an owner account and MFA to manage administrator access.</p>
+            <p id="userManagementAuthDescription">Sign in with an active administrator account and complete MFA.</p>
             <form id="userManagementLoginForm" class="user-management-login-form">
               <label for="userManagementEmail">Admin email</label>
               <input id="userManagementEmail" name="email" type="email" autocomplete="username" maxlength="254" required>
               <label for="userManagementPassword">Password</label>
               <input id="userManagementPassword" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required>
+              <label class="user-management-checkbox" for="userManagementRemember">
+                <input id="userManagementRemember" name="rememberMe" type="checkbox" checked>
+                <span>Remember this device until the session expires</span>
+              </label>
               <button class="page-primary-button" id="userManagementLoginSubmit" type="submit">Sign in</button>
             </form>
             <form id="userManagementMfaForm" class="user-management-login-form" hidden>
@@ -481,7 +503,58 @@
             Administrator management is restricted to active owners.
           </div>
           <div class="user-management-content" id="userManagementContent" hidden>
-            <section class="user-management-card">
+            <section class="user-management-card" id="securitySessionsCard">
+              <div class="user-management-card-heading">
+                <div><h2>Administrator sessions</h2><p>Revocation takes effect immediately for this app and requires fresh password + MFA verification.</p></div>
+                <div class="security-session-controls">
+                  <label for="securitySessionsScope">Show</label>
+                  <select id="securitySessionsScope">
+                    <option value="mine">My sessions</option>
+                    <option value="all" hidden>All administrators</option>
+                  </select>
+                  <button class="website-secondary" id="securitySessionsRefresh" type="button">Refresh sessions</button>
+                </div>
+              </div>
+              <div class="user-directory-scroll">
+                <table class="user-directory-table security-session-table">
+                  <thead><tr><th scope="col">Administrator</th><th scope="col">Device</th><th scope="col">Browser / OS</th><th scope="col">Last activity</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                  <tbody id="securitySessionRows"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="user-management-card" id="securityPolicyCard" hidden>
+              <div class="user-management-card-heading">
+                <div><h2>Session policy</h2><p>Timeout changes affect active sessions on their next request. Remember-device applies at the next sign-in; MFA remains required.</p></div>
+              </div>
+              <form class="security-policy-form" id="securityPolicyForm">
+                <label>Inactivity timeout (minutes)
+                  <input id="securityIdleTimeout" name="inactivityTimeoutMinutes" type="number" min="5" max="240" required>
+                </label>
+                <label>Maximum session lifetime (hours)
+                  <input id="securityMaxLifetime" name="maximumSessionLifetimeHours" type="number" min="1" max="720" required>
+                </label>
+                <label>Session history retention (days)
+                  <input id="securityHistoryRetention" name="sessionHistoryRetentionDays" type="number" min="30" max="3650" required>
+                </label>
+                <label class="user-management-checkbox" for="securityPersistentLogin">
+                  <input id="securityPersistentLogin" name="persistentLoginEnabled" type="checkbox">
+                  <span>Allow “Remember this device” at sign-in</span>
+                </label>
+                <button class="page-primary-button" id="securityPolicySave" type="submit">Save policy</button>
+              </form>
+            </section>
+            <section class="user-management-card" id="securityEventsCard">
+              <div class="user-management-card-heading">
+                <div><h2>Security activity</h2><p>Recent authentication and session events from the append-only audit log.</p></div>
+              </div>
+              <div class="user-directory-scroll">
+                <table class="user-directory-table security-events-table">
+                  <thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Session</th><th scope="col">Details</th></tr></thead>
+                  <tbody id="securityEventRows"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="user-management-card" id="userInviteCard">
               <div class="user-management-card-heading">
                 <div><h2>Invite a team member</h2><p>An invitation email will be sent through Supabase Auth.</p></div>
               </div>
@@ -492,7 +565,7 @@
                 <button class="page-primary-button" id="userInviteSubmit" type="submit">Send invitation</button>
               </form>
             </section>
-            <section class="user-management-card">
+            <section class="user-management-card" id="userDirectoryCard">
               <div class="user-management-card-heading">
                 <div><h2>Team access</h2><p>Role and active-state changes are recorded in the audit log.</p></div>
                 <span id="userDirectoryCount" aria-live="polite"></span>

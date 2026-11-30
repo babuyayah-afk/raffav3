@@ -104,6 +104,7 @@ const defaultProducts = [
 let products = window.RAFAContent
   ? window.RAFAContent.getCollection('apparel')
   : defaultProducts.map((product) => ({ ...product, price: window.RAFACurrency.convertToKES(product.price, 'USD') }));
+let canonicalCatalogLoaded = false;
 const productImages = [
   window.RAFAMedia.image('apparel-coat', 700, 85),
   window.RAFAMedia.image('apparel-people', 700, 85),
@@ -132,6 +133,7 @@ let currentFilter = 'all';
 let activeQuickView = null;
 let quickViewImageIndex = 0;
 let previewLoadError = false;
+let catalogMessage = 'Loading the published apparel catalogue…';
 
 const previewColors = {
   clothes: [
@@ -179,7 +181,28 @@ function productId(product) {
   return String(product.id || product.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
 }
 
+function variantAttribute(variant, attributeNames) {
+  const entries = Object.entries(variant?.attributes || {});
+  const found = entries.find(([name]) =>
+    attributeNames.includes(name.trim().toLowerCase()));
+  return found ? String(found[1]) : '';
+}
+
+function getMatchingVariant(product, size, color) {
+  if (!Array.isArray(product.variants)) return null;
+  return product.variants.find((variant) => {
+    const variantSize = variantAttribute(variant, ['size', 'shoe size', 'clothing size']);
+    const variantColor = variantAttribute(variant, ['color', 'colour']);
+    return (!variantSize || variantSize === size) && (!variantColor || variantColor === color);
+  }) || null;
+}
+
 function getSizes(product) {
+  if (product._storeProduct) {
+    return [...new Set((product.variants || [])
+      .map((variant) => variantAttribute(variant, ['size', 'shoe size', 'clothing size']))
+      .filter(Boolean))];
+  }
   if (Array.isArray(product.sizes) && product.sizes.length) return product.sizes;
   if (product.category === 'shoes') return ['EU 36', 'EU 37', 'EU 38', 'EU 39', 'EU 40', 'EU 41'];
   if (product.category === 'clothes') return ['XS', 'S', 'M', 'L', 'XL'];
@@ -187,6 +210,12 @@ function getSizes(product) {
 }
 
 function getColors(product) {
+  if (product._storeProduct) {
+    return [...new Set((product.variants || [])
+      .map((variant) => variantAttribute(variant, ['color', 'colour']))
+      .filter(Boolean))]
+      .map((name) => ({ name, value: '#b8a98f' }));
+  }
   const colors = Array.isArray(product.colors) && product.colors.length
     ? product.colors
     : previewColors[product.category] || [];
@@ -248,23 +277,31 @@ window.addEventListener('rafa:apparel-cart-change', () => {
 
 function addPreviewItem(product, size, color) {
   const id = productId(product);
-  const existing = bag.find((item) => item.id === id && item.size === size && item.color === color);
+  const selectedVariant = getMatchingVariant(product, size, color);
+  if (!selectedVariant || !Number.isSafeInteger(Number(selectedVariant.priceMinor))) {
+    if (catalogStatus) catalogStatus.textContent =
+      `That size and colour combination is unavailable for ${product.name}. Choose another option.`;
+    return false;
+  }
+  const existing = bag.find((item) =>
+    item.variantId === selectedVariant.id && item.size === size && item.color === color);
   const nextBag = existing
     ? bag.map((item) => item === existing ? { ...item, quantity: item.quantity + 1 } : item)
     : [...bag, {
       id,
+      variantId: selectedVariant.id,
       name: product.name,
-      price: Number(product.price),
+      priceMinor: Number(selectedVariant.priceMinor),
       size,
       color,
       quantity: 1,
-      image: getProductImages(product, products.indexOf(product), color)[0]
+      image: selectedVariant.image || getProductImages(product, products.indexOf(product), color)[0]
     }];
   if (!savePreviewList(bagKey, nextBag)) return false;
   bag = nextBag;
   updateBagSummary();
   window.dispatchEvent(new CustomEvent('rafa:apparel-cart-change'));
-  if (catalogStatus) catalogStatus.textContent = `${product.name} added to your bag preview. This is not a real order.`;
+  if (catalogStatus) catalogStatus.textContent = `${product.name} added to your bag.`;
   return true;
 }
 
@@ -302,7 +339,7 @@ function createSizeSelect(product, selectedSize = '') {
   const sizes = getSizes(product);
   const select = document.createElement('select');
   select.className = 'product-variant';
-  select.setAttribute('aria-label', `${product.name} size preview`);
+  select.setAttribute('aria-label', `${product.name} size`);
   const prompt = document.createElement('option');
   prompt.value = '';
   prompt.textContent = sizes.length ? 'Choose size' : 'One size';
@@ -322,6 +359,79 @@ function createSizeSelect(product, selectedSize = '') {
     select.value = selectedSize;
   }
   return select;
+}
+
+function mapPublicProduct(product) {
+  const variants = (product.variants || []).map((variant) => ({
+    ...variant,
+    priceMinor: variant.priceMinor !== null && variant.priceMinor !== undefined &&
+      Number.isSafeInteger(Number(variant.priceMinor))
+      ? Number(variant.priceMinor)
+      : null
+  }));
+  const imageUrls = (product.images || [])
+    .map((image) => typeof image === 'string' ? image : image?.url)
+    .filter((image) => typeof image === 'string' && image.trim());
+  const minimumPrice = variants
+    .map((variant) => variant.priceMinor)
+    .filter(Number.isSafeInteger)
+    .sort((a, b) => a - b)[0];
+  const categorySlug = product.categories?.[0]?.slug || 'apparel';
+  return {
+    ...product,
+    category: categorySlug === 'clothing' ? 'clothes' : categorySlug,
+    variants,
+    images: imageUrls,
+    image: imageUrls[0] || '',
+    priceMinor: minimumPrice ?? null,
+    price: minimumPrice === undefined ? 0 : minimumPrice / 100,
+    _storeProduct: true
+  };
+}
+
+function updateCategoryCounts() {
+  categoryButtons.forEach((button) => {
+    const count = button.querySelector('small');
+    if (!count) return;
+    const category = button.dataset.category;
+    const total = category === 'all'
+      ? products.length
+      : products.filter((product) => product.category === category).length;
+    count.textContent = `${total} ${total === 1 ? 'style' : 'styles'}`;
+  });
+}
+
+async function loadPublishedCatalog() {
+  const configuredBase = document.querySelector('meta[name="rafa-api-base"]')?.content.trim();
+  const apiBase = (configuredBase || (
+    ['localhost', '127.0.0.1'].includes(window.location.hostname)
+      ? `${window.location.protocol}//${window.location.hostname}:3001`
+      : ''
+  )).replace(/\/$/, '');
+  try {
+    const response = await fetch(`${apiBase}/api/products?page=1&limit=100`, {
+      credentials: 'same-origin',
+      cache: 'no-store'
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || 'Published products are temporarily unavailable.');
+    if (!Array.isArray(result.items)) throw new Error('Published products returned an invalid response.');
+    const published = result.items.map(mapPublicProduct);
+    if (published.length) {
+      products = published;
+      catalogMessage = '';
+    } else {
+      catalogMessage = 'No published apparel products are available for online orders yet.';
+    }
+    canonicalCatalogLoaded = true;
+    updateCategoryCounts();
+    renderProducts();
+  } catch (error) {
+    console.error('Unable to load the live apparel catalogue:', error);
+    catalogMessage = 'Live products could not be loaded. Preview items cannot be ordered; try again later.';
+    updateCategoryCounts();
+    renderProducts();
+  }
 }
 
 function openQuickView(product, productIndex, selectedColor = '') {
@@ -391,12 +501,22 @@ function renderQuickView() {
   const price = document.createElement('p');
   price.className = 'quick-view-price';
   price.textContent = formatPrice(product.price);
+  const initialVariant = getMatchingVariant(
+    product,
+    activeQuickView.size || 'One size',
+    color || 'One colour'
+  );
+  if (initialVariant && Number.isSafeInteger(initialVariant.priceMinor)) {
+    price.textContent = formatPrice(initialVariant.priceMinor / 100);
+  }
   const description = document.createElement('p');
   description.className = 'quick-view-description';
   description.textContent = product.description || 'Product details are available on request.';
   const previewNote = document.createElement('p');
   previewNote.className = 'quick-view-note';
-  previewNote.textContent = 'Preview options only. Colour, size availability, and stock are not verified.';
+  previewNote.textContent = product._storeProduct
+    ? 'Published options and prices are connected to RAFA’s catalogue; stock is checked again at checkout.'
+    : 'Preview only. This item is not available for online ordering.';
   details.append(category, title, price, description, previewNote);
 
   const colors = getColors(product);
@@ -413,7 +533,13 @@ function renderQuickView() {
   }
 
   const sizeSelect = createSizeSelect(product, activeQuickView.size);
-  sizeSelect.addEventListener('change', () => { activeQuickView.size = sizeSelect.value; });
+  sizeSelect.addEventListener('change', () => {
+    activeQuickView.size = sizeSelect.value;
+    const selected = getMatchingVariant(product, activeQuickView.size || 'One size', activeQuickView.color);
+    if (selected && Number.isSafeInteger(Number(selected.priceMinor))) {
+      price.textContent = formatPrice(Number(selected.priceMinor) / 100);
+    }
+  });
   const sizeLabel = document.createElement('label');
   sizeLabel.className = 'quick-view-label';
   sizeLabel.textContent = getSizes(product).length ? 'Choose size' : 'Item option';
@@ -423,7 +549,9 @@ function renderQuickView() {
   const addButton = document.createElement('button');
   addButton.type = 'button';
   addButton.className = 'quick-view-add';
-  addButton.textContent = 'Add to bag preview';
+  addButton.textContent = product._storeProduct ? 'Add to bag' : 'Ordering unavailable';
+  addButton.disabled = !product._storeProduct ||
+    !product.variants?.some((variant) => Number.isSafeInteger(variant.priceMinor));
   addButton.addEventListener('click', () => {
     const selectedSize = activeQuickView.size || sizeSelect.value;
     if (!selectedSize) {
@@ -441,13 +569,7 @@ function renderQuickView() {
   panel.append(media, details);
   quickViewContent.replaceChildren(panel);
 }
-categoryButtons.forEach((button) => {
-  const count = button.querySelector('small');
-  if (!count) return;
-  const category = button.dataset.category;
-  const total = category === 'all' ? products.length : products.filter((product) => product.category === category).length;
-  count.textContent = `${total} ${total === 1 ? 'style' : 'styles'}`;
-});
+updateCategoryCounts();
 
 function formatPrice(value) {
   return window.RAFACurrency.format(value);
@@ -459,7 +581,7 @@ function renderProducts(filter = currentFilter) {
   currentFilter = filter;
   if (catalogStatus) catalogStatus.textContent = previewLoadError
     ? 'A saved preview list could not be loaded. You can still browse the catalogue.'
-    : '';
+    : catalogMessage;
   const visibleProducts = (filter === 'all'
     ? [...products]
     : products.filter((product) => product.category === filter))
@@ -623,21 +745,39 @@ function renderProducts(filter = currentFilter) {
         button.setAttribute('aria-pressed', String(selected));
         button.setAttribute('aria-label', `${button.title}${selected ? ', selected' : ''}`);
       });
+      updateSelectedPrice();
     });
     const optionNote = document.createElement('p');
     optionNote.className = 'product-option-note';
-    optionNote.textContent = 'Sample options · availability not confirmed';
+    optionNote.textContent = product._storeProduct
+      ? 'Published catalogue options · stock is checked at checkout'
+      : 'Preview only · unavailable for online ordering';
     const variant = createSizeSelect(product);
     const bottom = document.createElement('div');
     bottom.className = 'product-bottom';
     const price = document.createElement('span');
     price.className = 'product-price';
     price.textContent = formatPrice(product.price);
+    const updateSelectedPrice = () => {
+      const selectedVariant = getMatchingVariant(
+        product,
+        variant.value || 'One size',
+        selectedColor || 'One colour'
+      );
+      price.textContent = selectedVariant && Number.isSafeInteger(selectedVariant.priceMinor)
+        ? formatPrice(selectedVariant.priceMinor / 100)
+        : formatPrice(product.price);
+    };
+    variant.addEventListener('change', updateSelectedPrice);
     const addButton = document.createElement('button');
     addButton.className = 'product-button';
     addButton.type = 'button';
-    addButton.setAttribute('aria-label', `Add ${product.name} to bag preview`);
-    addButton.textContent = 'Add';
+    addButton.setAttribute('aria-label', product._storeProduct
+      ? `Add ${product.name} to bag`
+      : `Online ordering unavailable for ${product.name}`);
+    addButton.textContent = product._storeProduct ? 'Add' : 'Unavailable';
+    addButton.disabled = !product._storeProduct ||
+      !product.variants?.some((entry) => Number.isSafeInteger(entry.priceMinor));
     bottom.append(price, addButton);
     body.append(top, name, description, colorName, colorChoices, optionNote, variant, bottom);
     card.append(media, body);
@@ -702,11 +842,14 @@ document.querySelectorAll('a[data-category]').forEach((link) => {
 productSort?.addEventListener('change', () => renderProducts());
 renderProducts();
 updateBagSummary();
+loadPublishedCatalog();
 
 function applyRemoteCatalog(content) {
   const catalog = content['apparel.catalog'];
-  if (!Array.isArray(catalog)) return;
+  if (!Array.isArray(catalog) || canonicalCatalogLoaded) return;
   products = catalog;
+  catalogMessage = 'Preview catalogue only; online ordering is available for published products.';
+  updateCategoryCounts();
   renderProducts();
   updateBagSummary();
 }

@@ -79,12 +79,19 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .notification-menu p { margin: 5px 0; padding: 7px; border-radius: 4px; background: #fafafa; font-size: 9px; }
 .notification-menu p small { display: block; margin-top: 3px; color: var(--muted); }
 .display-scale-button { min-width: 30px; font-size: 10px; font-weight: 700; }
-.display-scale-menu { width: 190px; }
-.display-scale-actions { padding: 4px 7px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.display-scale-actions button { width: 36px; min-height: 30px; padding: 4px; border: 1px solid var(--line); text-align: center; }
-.display-scale-actions button:disabled { opacity: .5; cursor: not-allowed; }
-.display-scale-actions output { min-width: 48px; color: var(--ink); text-align: center; font-variant-numeric: tabular-nums; }
-.display-scale-menu .display-scale-reset { color: var(--muted); font-size: 9px; }
+.display-scale-menu { width: min(250px, calc(100vw - 24px)); min-width: 0; padding: 13px; }
+.display-scale-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.display-scale-heading > div { display: grid; gap: 3px; }
+.display-scale-heading strong { color: var(--ink); font-size: 11px; }
+.display-scale-heading small { color: var(--muted); font-size: 9px; }
+.display-scale-heading output { color: var(--ink); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.display-scale-control { padding: 12px 0 3px; display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; align-items: center; gap: 8px; }
+.display-scale-control button { min-height: 30px; padding: 4px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); background: var(--card); font-size: 9px; font-weight: 700; }
+.display-scale-control button:disabled { opacity: .5; cursor: not-allowed; }
+.display-scale-control input { width: 100%; min-width: 0; margin: 0; accent-color: var(--orange); cursor: pointer; }
+.display-scale-range-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 8px; }
+.display-scale-menu .display-scale-reset { width: 100%; min-height: 30px; margin-top: 9px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); background: var(--card); font-size: 9px; text-align: center; }
+.display-scale-menu .display-scale-reset:hover { color: var(--ink); background: var(--canvas); }
 
 .dashboard-content { width: 100%; max-width: 1600px; min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior-y: contain; margin: 0 auto; padding: 12px 18px max(16px, env(safe-area-inset-bottom)); }
 body:not(.dark-mode) .dashboard-content {
@@ -418,7 +425,7 @@ body:not(.dark-mode) .dashboard-content {
   .main-shell { min-height: 0; grid-column: 1; grid-row: 1; }
   .mobile-backdrop:not([hidden]) { position: fixed; inset: 0; z-index: 24; display: block; background: #1118; }
   .topbar { padding: 0 12px; }
-  .dashboard-content { padding: 13px 12px max(16px, env(safe-area-inset-bottom)); }
+  .dashboard-content { padding: 10px clamp(8px, 2vw, 12px) max(12px, env(safe-area-inset-bottom)); }
   .dashboard-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "left" "center" "right" "table"; grid-template-rows: auto auto auto auto; gap: 10px; }
   .left-column { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: 174px 215px; }
   .target-card { grid-column: 1 / -1; }
@@ -435,7 +442,9 @@ body:not(.dark-mode) .dashboard-content {
   .email-button, .fullscreen-button { display: none !important; }
   .profile-copy, .profile-button > .small-chevron { display: none; }
   .profile-button { padding: 0; }
-  .dashboard-content { padding-inline: 10px; }
+  .dashboard-content { padding-inline: clamp(8px, 2vw, 10px); }
+  .display-scale-menu { position: fixed; top: 58px; right: calc(8px / var(--admin-display-scale)); left: auto; width: min(250px, calc(100vw - 16px)); max-width: calc((100vw - 16px) / var(--admin-display-scale)); }
+  body.display-scale-large .display-scale-menu { top: calc(82px / var(--admin-display-scale)); }
   .welcome h1 { font-size: 15px; }
   .dashboard-grid { gap: 9px; }
   .left-column { grid-template-columns: minmax(0, 1fr); grid-template-rows: 174px 215px 120px; }
@@ -612,6 +621,13 @@ body:not(.dark-mode) .dashboard-content {
   .dashboard-content .stat-bottom .trend { position: absolute; right: 0; bottom: 0; }
   .dashboard-content .trend strong { font-size: 10px; }
   .dashboard-content .trend small { font-size: 9px; }
+}
+
+@media (max-height: 620px) {
+  .dashboard-content {
+    padding-top: 8px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
 }
 
 body.dark-mode {

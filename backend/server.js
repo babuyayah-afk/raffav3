@@ -31,6 +31,8 @@ process.env.ADMIN_AUTH_PROVIDER = config.adminAuthProvider;
 const app = require('./src/app');
 const db = require('./src/db');
 app.locals.inquiryWorker?.start();
+app.locals.scheduledProductPublisher?.start();
+app.locals.apparelCheckoutExpiry?.start();
 
 const server = app.listen(config.port, () => {
 	console.info(`RAFA Events backend listening on port ${config.port}`);
@@ -43,6 +45,8 @@ function shutdown(signal) {
 	if (shuttingDown) return;
 	shuttingDown = true;
 	app.locals.inquiryWorker?.stop();
+	app.locals.scheduledProductPublisher?.stop();
+	app.locals.apparelCheckoutExpiry?.stop();
 	console.info(`Received ${signal}; shutting down gracefully.`);
 
 	shutdownTimeout = setTimeout(() => {

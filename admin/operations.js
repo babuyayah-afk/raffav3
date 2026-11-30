@@ -994,8 +994,8 @@
   }
 
   async function loadCapacity() {
-    const existing = $('#dessertCapacityPanel');
-    if (existing) existing.remove();
+    elements.calendar.querySelectorAll('#dessertCapacityPanel')
+      .forEach((panel) => panel.remove());
     try {
       const result = await request('/api/admin/operations/settings/dessert-capacity');
       state.capacity = result.data.limit;
@@ -1030,6 +1030,8 @@
         }
       });
       panel.append(form);
+      elements.calendar.querySelectorAll('#dessertCapacityPanel')
+        .forEach((existingPanel) => existingPanel.remove());
       elements.calendar.append(panel);
     } catch (error) {
       if (error.status !== 403) setStatus(error.message, 'error');

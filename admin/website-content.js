@@ -279,14 +279,14 @@
       'website-content-view--admin-style',
       name === 'Website Content' || name === 'CMS'
     );
-    if (name === 'Website Content' || name === 'CMS' || name === 'Apparels') {
+    if (name === 'Website Content' || name === 'CMS') {
       $('#dashboardView').hidden = true;
       $('#adminPageView').hidden = true;
       contentView.hidden = false;
       $('#showcaseAdminTabs').hidden = name !== 'CMS';
       $('#websiteContentPanel').hidden = name === 'CMS';
       $('#testimonialReviewPanel').hidden = name !== 'CMS';
-      const group = name === 'Apparels' ? 'apparel' : 'general';
+      const group = 'general';
       const contentKey = $('#websiteContentKey');
       const groups = Array.from(contentKey.querySelectorAll('optgroup'));
       groups.forEach((optionGroup) => {
@@ -298,9 +298,7 @@
           .querySelector('option').value;
       }
       $('#websiteContentTitle').textContent = name;
-      $('#websiteContentDescription').textContent = name === 'Apparels'
-        ? 'Edit the apparel catalog and newsletter copy. Save changes to publish them.'
-        : name === 'CMS'
+      $('#websiteContentDescription').textContent = name === 'CMS'
           ? 'Manage packages, portfolio, FAQs, homepage sections, media, and testimonials.'
           : 'Edit homepage page text and publish changes to the website.';
       $('#globalSearch').placeholder = `Search ${name.toLowerCase()}...`;

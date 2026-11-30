@@ -237,6 +237,8 @@ function applyDisplayScale(persist = false) {
   document.body.style.setProperty('--admin-display-scale', String(displayScale));
   document.body.classList.toggle('display-scale-large', displayScale > 1);
   $('#displayScaleValue').textContent = `${percentage}%`;
+  $('#displayScaleRange').value = String(percentage);
+  $('#displayScaleRange').setAttribute('aria-valuetext', `${percentage} percent`);
   $('#displayScaleToggle').setAttribute('aria-label', `Display size, ${percentage} percent`);
   $('#decreaseDisplayScale').disabled = displayScale === DISPLAY_SCALE_STEPS[0];
   $('#increaseDisplayScale').disabled = displayScale === DISPLAY_SCALE_STEPS[DISPLAY_SCALE_STEPS.length - 1];
@@ -261,6 +263,11 @@ function adjustDisplayScale(direction) {
 applyDisplayScale();
 $('#decreaseDisplayScale').addEventListener('click', () => adjustDisplayScale(-1));
 $('#increaseDisplayScale').addEventListener('click', () => adjustDisplayScale(1));
+$('#displayScaleRange').addEventListener('input', (event) => {
+  displayScale = Number(event.currentTarget.value) / 100;
+  applyDisplayScale();
+});
+$('#displayScaleRange').addEventListener('change', () => applyDisplayScale(true));
 $('#resetDisplayScale').addEventListener('click', () => {
   displayScale = 1;
   applyDisplayScale(true);
@@ -464,6 +471,8 @@ function renderAdminPage(name, options = {}) {
   if (name !== activeAdminPage) $('.dashboard-content').scrollTop = 0;
   const operationsPages = ['Customers', 'Quotes', 'Bookings', 'Calendar'];
   $('#operationsView').hidden = !operationsPages.includes(name);
+  $('#apparelCatalogueView').hidden = name !== 'Apparels';
+  $('#deliveryManagementView').hidden = name !== 'Delivery Management';
   $('#userManagementView').hidden = name !== 'Settings';
   $('#inboxView').hidden = name !== 'Inbox';
 
@@ -496,7 +505,39 @@ function renderAdminPage(name, options = {}) {
     }));
     return;
   }
-  if (name === 'Website Content' || name === 'CMS' || name === 'Apparels') {
+  if (name === 'Apparels') {
+    activeAdminPage = name;
+    $('#dashboardView').hidden = true;
+    $('#adminPageView').hidden = true;
+    $('#websiteContentView').hidden = true;
+    $('#globalSearch').placeholder = 'Search apparel products...';
+    if (!options.preserveSearch) {
+      $('#globalSearch').value = '';
+      pageSearchQuery = '';
+    }
+    window.dispatchEvent(new CustomEvent('rafa-product-catalog-opened', {
+      detail: { search: pageSearchQuery }
+    }));
+    return;
+  }
+  if (name === 'Delivery Management') {
+    activeAdminPage = name;
+    $('#dashboardView').hidden = true;
+    $('#adminPageView').hidden = true;
+    $('#websiteContentView').hidden = true;
+    $('#userManagementView').hidden = true;
+    $('#inboxView').hidden = true;
+    $('#globalSearch').placeholder = 'Search delivery zones or quote requests...';
+    if (!options.preserveSearch) {
+      $('#globalSearch').value = '';
+      pageSearchQuery = '';
+    }
+    window.dispatchEvent(new CustomEvent('rafa-delivery-opened', {
+      detail: { search: pageSearchQuery }
+    }));
+    return;
+  }
+  if (name === 'Website Content' || name === 'CMS') {
     activeAdminPage = name;
     $('#dashboardView').hidden = true;
     $('#adminPageView').hidden = true;
@@ -742,9 +783,11 @@ function waitForAdminModules() {
     document.addEventListener('DOMContentLoaded', resolve, { once: true });
   });
 }
-const ADMIN_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-const ADMIN_IDLE_WARNING_MS = 5 * 60 * 1000;
+let adminIdleTimeoutMs = 30 * 60 * 1000;
+let adminIdleWarningMs = 5 * 60 * 1000;
 let adminIdleLastActivity = Date.now();
+let adminLastActivitySync = 0;
+let currentAdminAuthProvider = '';
 let adminIdleWarningShown = false;
 let adminIdleCountdownTimer = null;
 let adminIdleMonitorTimer = null;
@@ -784,6 +827,7 @@ function renderSignedOutProfile() {
 function renderSignedInProfile(user) {
   currentAdminProfile = user;
   adminIdleLastActivity = Date.now();
+  adminLastActivitySync = 0;
   adminIdleWarningShown = false;
   if (!adminIdleMonitorTimer) {
     adminIdleMonitorTimer = setInterval(monitorAdminIdleSession, 30000);
@@ -818,7 +862,12 @@ async function adminApiRequest(path, options = {}) {
 async function checkAdminProfileSession() {
   try {
     const session = await adminApiRequest('/api/admin/auth/session');
+    currentAdminAuthProvider = session.provider || '';
     if (session.authenticated && session.user) {
+      if (Number.isInteger(session.idleTimeoutMinutes)) {
+        adminIdleTimeoutMs = session.idleTimeoutMinutes * 60 * 1000;
+        adminIdleWarningMs = Math.min(5 * 60 * 1000, Math.max(60 * 1000, adminIdleTimeoutMs / 5));
+      }
       renderSignedInProfile(session.user);
       await waitForAdminModules();
       window.dispatchEvent(new CustomEvent('rafa-admin-authenticated', {
@@ -858,7 +907,7 @@ function showIdleSessionWarning() {
 
 function updateIdleSessionCountdown() {
   const elapsed = Date.now() - adminIdleLastActivity;
-  const remaining = Math.max(0, ADMIN_IDLE_TIMEOUT_MS - elapsed);
+  const remaining = Math.max(0, adminIdleTimeoutMs - elapsed);
   const totalSeconds = Math.ceil(remaining / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = String(totalSeconds % 60).padStart(2, '0');
@@ -885,16 +934,17 @@ function resetAdminIdleTimer() {
 async function monitorAdminIdleSession() {
   if (!currentAdminProfile) return;
   const elapsed = Date.now() - adminIdleLastActivity;
-  if (elapsed >= ADMIN_IDLE_TIMEOUT_MS) {
+  if (elapsed >= adminIdleTimeoutMs) {
     await signOutAdminProfile();
     return;
   }
-  if (elapsed >= ADMIN_IDLE_TIMEOUT_MS - ADMIN_IDLE_WARNING_MS) {
+  if (elapsed >= adminIdleTimeoutMs - adminIdleWarningMs) {
     showIdleSessionWarning();
     return;
   }
   try {
     const session = await adminApiRequest('/api/admin/auth/session');
+    currentAdminAuthProvider = session.provider || currentAdminAuthProvider;
     if (!session.authenticated) await signOutAdminProfile();
   } catch (error) {
     if (error.message.toLowerCase().includes('unauthorized') ||
@@ -909,10 +959,34 @@ window.addEventListener('rafa-admin-authenticated', (event) => {
 });
 window.addEventListener('rafa-admin-signed-out', renderSignedOutProfile);
 window.addEventListener('rafa-admin-signout-request', signOutAdminProfile);
+window.addEventListener('rafa-admin-policy-updated', () => {
+  adminApiRequest('/api/admin/auth/session').then((session) => {
+    if (!Number.isInteger(session.idleTimeoutMinutes)) return;
+    adminIdleTimeoutMs = session.idleTimeoutMinutes * 60 * 1000;
+    adminIdleWarningMs = Math.min(5 * 60 * 1000, Math.max(60 * 1000, adminIdleTimeoutMs / 5));
+  }).catch((error) => {
+    console.error('Unable to refresh administrator session policy:', error);
+  });
+});
 
 ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach((eventName) => {
-  window.addEventListener(eventName, () => {
-    if (currentAdminProfile && !$('#idleSessionDialog')?.open) resetAdminIdleTimer();
+  window.addEventListener(eventName, (event) => {
+    if (!event.isTrusted || document.visibilityState !== 'visible') return;
+    if (currentAdminProfile && !$('#idleSessionDialog')?.open) {
+      resetAdminIdleTimer();
+      const currentTime = Date.now();
+      if (currentAdminAuthProvider === 'supabase' &&
+          currentTime - adminLastActivitySync >= 60 * 1000) {
+        adminLastActivitySync = currentTime;
+        adminApiRequest('/api/admin/auth/activity', { method: 'POST' }).catch((error) => {
+          if (error.message.toLowerCase().includes('unauthorized')) {
+            signOutAdminProfile();
+          } else {
+            console.error('Unable to update administrator activity:', error);
+          }
+        });
+      }
+    }
   }, { passive: true });
 });
 
@@ -943,6 +1017,14 @@ $('#globalSearch').addEventListener('input', (event) => {
     }));
   } else if (['Customers', 'Quotes', 'Bookings', 'Calendar'].includes(activeAdminPage)) {
     window.dispatchEvent(new CustomEvent('rafa-operations-search', {
+      detail: { q: event.target.value }
+    }));
+  } else if (activeAdminPage === 'Apparels') {
+    window.dispatchEvent(new CustomEvent('rafa-product-catalog-search', {
+      detail: { q: event.target.value }
+    }));
+  } else if (activeAdminPage === 'Delivery Management') {
+    window.dispatchEvent(new CustomEvent('rafa-delivery-search', {
       detail: { q: event.target.value }
     }));
   } else {

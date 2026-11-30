@@ -20,6 +20,14 @@ The admin API remains protected by its existing authentication and role checks. 
 
 Owners can use the Settings screen at `/admin` to view the paginated administrator directory, invite accounts, and update display names, roles, or active state. It uses `GET /api/admin/auth/roles`, `GET /api/admin/auth/users?page=1&limit=25`, `POST /api/admin/auth/users`, and `PATCH /api/admin/auth/users/:id`. Invitations rely on Supabase Auth email configuration. The `20261119222000_admin_profile_management.sql` migration is applied to the linked hosted project, and live no-change profile updates return successfully through its audited RPC.
 
+## Administrator session security
+
+With `ADMIN_AUTH_PROVIDER=supabase`, the Settings screen also provides session history, single-session revocation, security activity, and owner-managed inactivity, maximum-lifetime, session-history-retention, and remembered-device policies. All administrator accounts remain subject to MFA. Activity is refreshed only by trusted user interaction in a visible admin tab, not by background API traffic. Device, browser, and operating-system labels are inferred from the user-agent; client IP and location are not collected. The legacy SQLite auth provider does not expose these new session-management endpoints.
+
+The opaque HttpOnly application-session cookie remains authoritative. Its hashed lookup and encrypted Supabase credentials stay in `ADMIN_AUTH_DATABASE_PATH`; revoking or expiring that row blocks protected API and admin-page access immediately. Supabase `signOut` is also attempted where available, and its result is recorded, but application access does not depend on remote token revocation. Ended session metadata is retained according to the policy; security events reuse the existing append-only `audit_logs` table. Apply `20261129200000_admin_session_management.sql` through the approved Supabase migration process before using the new permission-checked endpoints. This migration has not been applied to a hosted project.
+
+The SQLite session registry requires persistent storage and is currently a single-backend-instance authority. Do not run independent API instances with separate auth databases; multi-instance deployment requires a shared, centrally consistent session store. Audit-log retention remains governed by the existing append-only audit policy rather than the session-history retention setting.
+
 The API exposes `/health/live` for process liveness, `/health/ready` for database readiness, and `/health` as a compatibility alias for liveness.
 
 ## Render Development API
@@ -34,7 +42,7 @@ For the public Development site, set its `RAFA_API_BASE` build variable to the s
 
 The confirmed hosted projects are Development (`jpitvhgyjsalswjuuwpm`) and Production (`orybroticrcobzkxfpzv`). The same versioned migrations define the schema in both projects; the Development environment must use synthetic test records, not copied production customer records. Keep each project's Supabase URL and keys in its own protected environment configuration. Production deployments must set `RAFA_ENV=production`, `NODE_ENV=production`, and the Production project's `SUPABASE_URL` and server-only keys through the hosting provider's secret configuration. Startup checks that the hosted URL matches the selected environment.
 
-The Supabase CLI's local `project_id` in `supabase/config.toml` names the local CLI project; it is not either hosted project. The current CLI link still points to Production, so remote migration commands must specify the intended project explicitly or link to Development first. The four pending CMS/Stage 4 migrations were applied only to Development (`jpitvhgyjsalswjuuwpm`); a read-only migration-history check confirmed all nine local migrations match. Never run `supabase db reset` against a hosted project.
+The Supabase CLI's local `project_id` in `supabase/config.toml` names the local CLI project; it is not either hosted project. The current CLI link still points to Production, so remote migration commands must specify the intended project explicitly or link to Development first. The four CMS/Stage 4 migrations and three Stage 5 catalogue migrations were applied only to Development (`jpitvhgyjsalswjuuwpm`); a read-only migration-history check confirmed all twelve local migrations match. Production remains untouched. Never run `supabase db reset` against a hosted project.
 
 ## Supabase development scaffold
 
@@ -110,6 +118,30 @@ The production smoke checks called database functions directly; they did not tes
 The signed-in UI check exposed missing `service_role` SELECT grants on tables read by the server-side operations repository. These database permission errors (`42501`) were translated to the generic 403 message. The read-grant migration has been applied to the hosted project; browser clients received no new table access. Signed-in requests for customers, quotes, bookings, calendar, operations summary, and dessert capacity now return HTTP 200. The lists are currently empty and dessert capacity remains unlimited; no production operation records were created or modified. The UI write flows (create/update, payments, and conflict overrides) remain untested. The project is production-labeled, so get explicit approval before further hosted database writes.
 
 The general admin API limit is 60 requests per 15 minutes per client IP, HTTP method, and matched route, so normal traffic to one admin endpoint does not consume another endpoint's allowance. Login, MFA, step-up, and user-management requests retain their stricter dedicated limits.
+
+## Stage 5 apparel catalogue
+
+The Stage 5 schema is defined by `20261129150000_apparel_product_catalog.sql` and its forward fixes. It adds product lifecycle data, categories and collections, SKU/barcode variants, KES prices, product and variant media references, permission-checked product and taxonomy RPCs, scheduled publishing, and audit records. The protected admin API is `/api/admin/products`; the public read-only API is `/api/products`. Public responses include published products only. Product and taxonomy writes require `apparel.products.write`; price writes additionally require `apparel.prices.write`.
+
+The migrations have been applied to Development only; Production remains untouched. The backend checks for due products each minute and publishes them transactionally with an audit record. Category and collection management is available in the Apparels admin view. Do not deploy the publisher to an environment before its migration is applied there.
+
+## Stage 6 apparel inventory
+
+The Stage 6 migration is `20261129162600_apparel_inventory_ledger.sql`. It adds an append-only, per-variant stock movement ledger, current stock derived from that ledger, per-variant reorder thresholds, audited adjustments and physical-count reconciliation, and low/out-of-stock summaries. Every stock mutation locks its variant and runs transactionally; stock cannot be reduced below zero. A count that matches system stock is still recorded in the audit log without adding a zero-quantity ledger movement.
+
+The protected admin API is `/api/admin/inventory`. Reads require `apparel.inventory.read`; movements, thresholds, and reconciliations require `apparel.inventory.write`, with the permissions checked again inside database RPCs. The Apparel → Inventory tab shows stock, alerts, movement history, adjustment, and reconciliation controls. Stage 5 and Stage 6 migrations are applied to Development (`jpitvhgyjsalswjuuwpm`) only; Production remains untouched. Apparel order reservation and fulfilment are covered by Stage 7 below.
+
+## Stage 7 apparel orders
+
+The migrations `20261129174000_stage_seven_apparel_orders.sql` and `20261129180000_fix_apparel_return_item_variable_ambiguity.sql` add permission-checked staff order creation, order snapshots, stock reservations, audited status transitions, shipment stock deduction, and reviewed returns that append stock back to the immutable inventory ledger.
+
+The protected admin API is `/api/admin/orders`; order reads and writes require `apparel.orders.read` and `apparel.orders.write`. Return decisions require `apparel.returns.manage`. Offline payment confirmation requires a receipt reference and reason; paid-order cancellation requires a manual refund reference. Refunds are not processed by the admin.
+
+## Stage 8 customer apparel checkout and delivery
+
+`20261129190000_customer_checkout_delivery_management.sql` adds server-calculated Nairobi delivery quotes, configurable delivery zones and handling fees, website orders, idempotent M-Pesa attempts, verified Daraja callbacks, 48-hour unpaid stock reservations, and staff delivery/quote management. Website and staff-entered orders are shown together in Admin Orders. Customer totals are calculated from current Supabase catalogue and delivery data; browser prices are never authoritative. M-Pesa prompts are sent only when the server has valid Daraja configuration. Keep the Daraja consumer key/secret, shortcode, passkey, HTTPS callback origin, and random callback token in backend secrets; see `.env.development.example` for variable names. Never place these values in frontend code or public build variables.
+
+The Stage 8 migration has not been applied to a hosted database. Do not deploy the new checkout routes or admin view until it has been reviewed and applied to Development with approval; Production remains untouched. Local Supabase migration lint could not run when Docker was unavailable, so the SQL still requires a database-backed validation before deployment. Custom quote requests are saved for staff follow-up; automated customer notification, quote acceptance, and conversion into a payable order are not included yet.
 
 ## Managed data
 

@@ -2,9 +2,11 @@
 
 The recovered `index.html` opens directly on the dashboard. Website Content
 and CMS have separate sidebar entries. Website Content edits homepage page
-text; CMS manages structured showcase entries, section settings, media, and
-testimonial review. Protected changes use the backend's admin session and MFA
+text and apparel newsletter copy; CMS manages structured showcase entries,
+section settings, media, and testimonial review. Protected changes use the backend's admin session and MFA
 flow. The production build still excludes the admin folder.
+
+With Supabase admin authentication enabled, Settings includes Security & Access: administrators can review and end their own sessions, while owners can review/revoke sessions across accounts and update session policy. Security activity is written to the existing append-only audit log. MFA remains mandatory; session metadata is stored in the persistent backend auth database, not in browser storage. The new Supabase permission migration must be applied through the approved database workflow before the session-management controls are available.
 
 Use the header's "Aa" control to scale the admin interface from 80% to 130%.
 The selected size is saved in browser storage and can be reset to 100%.
@@ -17,8 +19,20 @@ private until published. The Apparels area edits the apparel catalogue and
 newsletter copy. Visitors can submit testimonials with consent; authenticated
 owners or managers approve or reject them in CMS. Only approved testimonials
 appear on the public homepage. These tools require the Stage 3 Supabase
-migration described in the [backend setup guide](../backend/README.md); the
-migration has not been applied to the hosted project.
+migration described in the [backend setup guide](../backend/README.md) to be
+applied to the selected database. The separate Apparels
+catalogue manages products, categories and collections, variants, SKUs, prices,
+product media, inventory, and apparel orders. The Inventory tab records stock
+movements, reconciles physical counts, and manages per-variant low-stock
+thresholds. Orders include both website checkouts and staff-entered orders,
+with payment, delivery-fee, handling, discount, and total details. Website
+payments use verified Daraja M-Pesa callbacks; staff can record offline
+payments for manual orders. Orders reserve stock, track fulfilment, and record
+returns; approving a return restores stock. The admin does not process refunds.
+Inventory and order changes require their dedicated permissions. The Stage 5,
+Stage 6, and Stage 7 migrations are applied to Development only; Production
+remains untouched. The customer checkout and delivery-management migration is
+not yet applied to a hosted database.
 
 The dashboard's remaining analytics pages are UI previews with sample data.
 See the [dashboard implementation guide](./ADMIN-IMPLEMENTATION-GUIDE.md).

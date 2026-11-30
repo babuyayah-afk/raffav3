@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const Database = require('better-sqlite3');
 const express = require('express');
 const { after, before, test } = require('node:test');
@@ -14,13 +15,46 @@ const db = new Database(':memory:');
 db.exec(`
   CREATE TABLE supabase_admin_sessions (
     session_hash TEXT PRIMARY KEY,
+    session_ref TEXT UNIQUE,
     user_id TEXT NOT NULL,
     auth_state TEXT NOT NULL,
     tokens_enc TEXT NOT NULL,
     created_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
+    last_activity_at TEXT,
+    expires_at TEXT NOT NULL,
+    device TEXT NOT NULL DEFAULT 'Unknown',
+    browser TEXT NOT NULL DEFAULT 'Unknown',
+    operating_system TEXT NOT NULL DEFAULT 'Unknown',
+    persistent INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE supabase_admin_session_history (
+    session_ref TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_activity_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    ended_by_user_id TEXT,
+    device TEXT NOT NULL,
+    browser TEXT NOT NULL,
+    operating_system TEXT NOT NULL,
+    persistent INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE admin_security_policies (
+    policy_id INTEGER PRIMARY KEY,
+    inactivity_timeout_minutes INTEGER NOT NULL,
+    maximum_session_lifetime_hours INTEGER NOT NULL,
+    session_history_retention_days INTEGER NOT NULL,
+    persistent_login_enabled INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by_user_id TEXT
+  );
+  INSERT INTO admin_security_policies
+    (policy_id, inactivity_timeout_minutes, maximum_session_lifetime_hours,
+     session_history_retention_days, persistent_login_enabled, updated_at)
+  VALUES (1, 30, 12, 365, 1, '2026-11-19T00:00:00.000Z');
   CREATE TABLE supabase_admin_security (
     user_id TEXT PRIMARY KEY,
     totp_secret_enc TEXT,
@@ -50,6 +84,7 @@ const invitedAuthUser = { id: '00000000-0000-4000-8000-000000000003', email: 'ne
 const authSession = { access_token: 'test-access-token', refresh_token: 'test-refresh-token' };
 const rpcCalls = [];
 const inviteCalls = [];
+let failAuditWrites = false;
 const adminTables = {
   admin_profiles: [
     {
@@ -70,8 +105,14 @@ const adminTables = {
   role_permissions: [
     { role_key: 'admin', permission_key: 'content.read' },
     { role_key: 'admin', permission_key: 'content.write' },
-    { role_key: 'admin', permission_key: 'users.manage' }
+    { role_key: 'admin', permission_key: 'users.manage' },
+    { role_key: 'admin', permission_key: 'security.sessions.read' },
+    { role_key: 'admin', permission_key: 'security.sessions.revoke' },
+    { role_key: 'admin', permission_key: 'security.sessions.manage_all' },
+    { role_key: 'admin', permission_key: 'security.policy.manage' },
+    { role_key: 'admin', permission_key: 'audit.read' }
   ],
+  audit_logs: [],
   roles: [
     { role_key: 'admin', name: 'Admin', description: 'Full access', is_system: true },
     { role_key: 'manager', name: 'Manager', description: 'Operational access', is_system: true },
@@ -97,6 +138,20 @@ class AdminQuery {
   }
 
   select(_fields, options = {}) { this.countRequested = options.count === 'exact'; return this; }
+  insert(value) {
+    const records = Array.isArray(value) ? value : [value];
+    if (this.table === 'audit_logs' && failAuditWrites) {
+      return Promise.resolve({ data: null, error: { message: 'audit unavailable' } });
+    }
+    adminTables[this.table] = adminTables[this.table] || [];
+    const inserted = records.map((record, index) => ({
+      id: adminTables[this.table].length + index + 1,
+      created_at: new Date().toISOString(),
+      ...record
+    }));
+    adminTables[this.table].push(...inserted);
+    return Promise.resolve({ data: inserted, error: null });
+  }
   eq(column, value) { this.filters.push([column, value]); return this; }
   limit(count) { this.maxRows = count; return this; }
   order(column, options = {}) {
@@ -222,7 +277,18 @@ authService = createSupabaseAdminAuth({
       return next();
     }).catch(next);
   },
-  requireAdminStepUp: (req, res, next) => next(),
+  requireAdminStepUp(req, res, next) {
+    const grant = db.prepare(`
+      SELECT user_id, expires_at
+      FROM admin_step_up_sessions
+      WHERE session_hash = ?
+    `).get(req.adminSession.sessionHash);
+    if (!grant || grant.user_id !== req.adminSession.userId ||
+        Date.parse(grant.expires_at) <= Date.now()) {
+      return res.status(403).json({ error: 'reauthentication_required' });
+    }
+    return next();
+  },
   requireRoles(...roles) {
     return (req, res, next) => roles.includes(req.adminUser?.role)
       ? next()
@@ -268,6 +334,22 @@ async function callApi(route, options = {}) {
   return { response, body };
 }
 
+async function callApiWithCookie(route, options = {}, cookie = '') {
+  const headers = new Headers(options.headers || {});
+  const method = (options.method || 'GET').toUpperCase();
+  if (options.body) headers.set('Content-Type', 'application/json');
+  if (cookie) headers.set('Cookie', cookie);
+  const response = await fetch(`${apiBase}${route}`, { ...options, headers });
+  const setCookie = response.headers.get('set-cookie') || '';
+  const sessionValue = setCookie.match(/rafa_admin_session=([^;,]*)/)?.[1] || '';
+  const body = response.status === 204 ? null : await response.json().catch(() => ({}));
+  return {
+    response,
+    body,
+    cookie: sessionValue ? `rafa_admin_session=${sessionValue}` : ''
+  };
+}
+
 test('Supabase Auth login requires an active admin profile and declares email login', async () => {
   const config = await callApi('/api/admin/auth/config');
   assert.equal(config.response.status, 200);
@@ -279,6 +361,17 @@ test('Supabase Auth login requires an active admin profile and declares email lo
   });
   assert.equal(invalid.response.status, 401);
   assert.deepEqual(invalid.body, { error: 'invalid_credentials' });
+
+  failAuditWrites = true;
+  const unauditedLogin = await callApi('/api/admin/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: authUser.email, password: 'Valid-password-2026!' })
+  });
+  failAuditWrites = false;
+  assert.equal(unauditedLogin.response.status, 500);
+  assert.equal(db.prepare(
+    'SELECT session_hash FROM supabase_admin_sessions'
+  ).all().length, 0);
 
   const login = await callApi('/api/admin/auth/login', {
     method: 'POST',
@@ -317,6 +410,21 @@ test('Supabase-linked accounts must enroll TOTP and verify before protected sess
   assert.equal(session.body.user.role, 'owner');
   assert.ok(session.body.user.permissions.includes('content.write'));
 
+  const sessionList = await callApi('/api/admin/auth/sessions');
+  assert.equal(sessionList.response.status, 200);
+  assert.equal(sessionList.body.items.length, 1);
+  assert.equal(sessionList.body.items[0].current, true);
+  assert.equal(sessionList.body.items[0].status, 'active');
+  assert.equal(JSON.stringify(sessionList.body).includes('tokens_enc'), false);
+  assert.equal(JSON.stringify(sessionList.body).includes('session_hash'), false);
+
+  const activityUpdate = await callApi('/api/admin/auth/activity', { method: 'POST' });
+  assert.equal(activityUpdate.response.status, 204);
+  const activeSessionRow = db.prepare(`
+    SELECT last_activity_at FROM supabase_admin_sessions WHERE session_ref = ?
+  `).get(sessionList.body.items[0].sessionRef);
+  assert.ok(Number.isFinite(Date.parse(activeSessionRow.last_activity_at)));
+
   const lastStep = db.prepare(
     'SELECT totp_last_step FROM supabase_admin_security WHERE user_id = ?'
   ).get(authUser.id).totp_last_step;
@@ -335,6 +443,60 @@ test('Supabase-linked accounts must enroll TOTP and verify before protected sess
     body: JSON.stringify({ password: 'Valid-password-2026!', code: stepUpCode })
   });
   assert.equal(replayedStepUp.response.status, 401);
+
+  const originalPolicy = await callApi('/api/admin/auth/security/policy');
+  assert.equal(originalPolicy.response.status, 200);
+  failAuditWrites = true;
+  const unauditedPolicy = await callApi('/api/admin/auth/security/policy', {
+    method: 'PUT',
+    body: JSON.stringify({
+      inactivityTimeoutMinutes: 45,
+      maximumSessionLifetimeHours: 24,
+      sessionHistoryRetentionDays: 180,
+      persistentLoginEnabled: false
+    })
+  });
+  failAuditWrites = false;
+  assert.equal(unauditedPolicy.response.status, 503);
+  assert.equal(db.prepare(
+    'SELECT inactivity_timeout_minutes FROM admin_security_policies WHERE policy_id = 1'
+  ).get().inactivity_timeout_minutes, 30);
+  const updatedPolicy = await callApi('/api/admin/auth/security/policy', {
+    method: 'PUT',
+    body: JSON.stringify({
+      inactivityTimeoutMinutes: 45,
+      maximumSessionLifetimeHours: 24,
+      sessionHistoryRetentionDays: 180,
+      persistentLoginEnabled: false
+    })
+  });
+  assert.equal(updatedPolicy.response.status, 200);
+  assert.equal(updatedPolicy.body.data.inactivityTimeoutMinutes, 45);
+  assert.equal(updatedPolicy.body.data.maximumSessionLifetimeHours, 24);
+  assert.equal(updatedPolicy.body.data.sessionHistoryRetentionDays, 180);
+  const invalidPolicy = await callApi('/api/admin/auth/security/policy', {
+    method: 'PUT',
+    body: JSON.stringify({
+      inactivityTimeoutMinutes: 1,
+      maximumSessionLifetimeHours: 24,
+      sessionHistoryRetentionDays: 180,
+      persistentLoginEnabled: false
+    })
+  });
+  assert.equal(invalidPolicy.response.status, 422);
+  await callApi('/api/admin/auth/security/policy', {
+    method: 'PUT',
+    body: JSON.stringify({
+      inactivityTimeoutMinutes: 30,
+      maximumSessionLifetimeHours: 12,
+      sessionHistoryRetentionDays: 365,
+      persistentLoginEnabled: true
+    })
+  });
+
+  const securityEvents = await callApi('/api/admin/auth/security/events');
+  assert.equal(securityEvents.response.status, 200);
+  assert.ok(securityEvents.body.items.some((event) => event.action === 'admin.session.created'));
 
   const users = await callApi('/api/admin/auth/users?page=1&limit=1');
   assert.equal(users.response.status, 200);
@@ -429,6 +591,104 @@ test('Owner can invite an admin and update the audited profile through the Supab
   assert.equal(emptyUpdate.response.status, 400);
 });
 
+test('Session administration archives revoked and idle sessions without exposing credentials', async () => {
+  const active = db.prepare(`
+    SELECT * FROM supabase_admin_sessions WHERE user_id = ? AND auth_state = 'verified'
+  `).get(authUser.id);
+  assert.ok(active);
+
+  const revokedRawToken = crypto.randomBytes(32).toString('base64url');
+  const revokedHash = crypto.createHash('sha256').update(revokedRawToken).digest('hex');
+  const revokedRef = crypto.randomUUID();
+  db.prepare(`
+    INSERT INTO supabase_admin_sessions
+      (session_hash, session_ref, user_id, auth_state, tokens_enc, created_at, last_seen_at,
+       last_activity_at, expires_at, device, browser, operating_system, persistent)
+    VALUES (?, ?, ?, 'verified', ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `).run(
+    revokedHash,
+    revokedRef,
+    active.user_id,
+    active.tokens_enc,
+    active.created_at,
+    active.last_seen_at,
+    active.last_activity_at,
+    active.expires_at,
+    'Desktop',
+    'Chrome 122',
+    'Windows 10/11'
+  );
+  failAuditWrites = true;
+  const unauditedRevoke = await callApi(`/api/admin/auth/sessions/${revokedRef}/revoke`, {
+    method: 'POST'
+  });
+  failAuditWrites = false;
+  assert.equal(unauditedRevoke.response.status, 503);
+  assert.ok(db.prepare(
+    'SELECT session_hash FROM supabase_admin_sessions WHERE session_ref = ?'
+  ).get(revokedRef));
+
+  const revoke = await callApi(`/api/admin/auth/sessions/${revokedRef}/revoke`, {
+    method: 'POST'
+  });
+  assert.equal(revoke.response.status, 200);
+  assert.equal(revoke.body.revoked, true);
+  assert.equal(revoke.body.current, false);
+  assert.equal(revoke.body.supabaseTokenRevoked, true);
+  assert.equal(db.prepare(
+    'SELECT session_hash FROM supabase_admin_sessions WHERE session_ref = ?'
+  ).get(revokedRef), undefined);
+  assert.equal(db.prepare(
+    'SELECT status FROM supabase_admin_session_history WHERE session_ref = ?'
+  ).get(revokedRef).status, 'revoked');
+  const allSessions = await callApi('/api/admin/auth/sessions?scope=all');
+  assert.equal(allSessions.response.status, 200);
+  assert.ok(allSessions.body.items.some((session) =>
+    session.sessionRef === revokedRef && session.status === 'revoked'
+  ));
+  const revokedAccess = await callApiWithCookie(
+    '/api/admin/auth/sessions',
+    {},
+    `rafa_admin_session=${revokedRawToken}`
+  );
+  assert.equal(revokedAccess.response.status, 401);
+  const currentAccess = await callApi('/api/admin/auth/session');
+  assert.equal(currentAccess.body.authenticated, true);
+
+  const staleRawToken = crypto.randomBytes(32).toString('base64url');
+  const staleHash = crypto.createHash('sha256').update(staleRawToken).digest('hex');
+  const staleRef = crypto.randomUUID();
+  const now = Date.now();
+  const staleCreatedAt = new Date(now - 60 * 60 * 1000).toISOString();
+  const staleLastActivity = new Date(now - 31 * 60 * 1000).toISOString();
+  const staleExpiresAt = new Date(now + 60 * 60 * 1000).toISOString();
+  db.prepare(`
+    INSERT INTO supabase_admin_sessions
+      (session_hash, session_ref, user_id, auth_state, tokens_enc, created_at, last_seen_at,
+       last_activity_at, expires_at, device, browser, operating_system, persistent)
+    VALUES (?, ?, ?, 'verified', ?, ?, ?, ?, ?, 'Mobile', 'Safari 17', 'iOS 17', 0)
+  `).run(
+    staleHash,
+    staleRef,
+    active.user_id,
+    active.tokens_enc,
+    staleCreatedAt,
+    new Date(now).toISOString(),
+    staleLastActivity,
+    staleExpiresAt
+  );
+  const staleCheck = await callApiWithCookie(
+    '/api/admin/auth/session',
+    {},
+    `rafa_admin_session=${staleRawToken}`
+  );
+  assert.equal(staleCheck.response.status, 200);
+  assert.equal(staleCheck.body.authenticated, false);
+  assert.equal(db.prepare(
+    'SELECT status FROM supabase_admin_session_history WHERE session_ref = ?'
+  ).get(staleRef).status, 'expired');
+});
+
 test('Supabase Auth MFA challenges consume one-time recovery codes', async () => {
   await callApi('/api/admin/auth/logout', { method: 'POST' });
   const login = await callApi('/api/admin/auth/login', {
@@ -453,4 +713,8 @@ test('Supabase Auth MFA challenges consume one-time recovery codes', async () =>
   assert.equal(disabled.response.status, 200);
   assert.equal(disabled.body.authenticated, false);
   assert.equal(db.prepare('SELECT session_hash FROM supabase_admin_sessions').all().length, 0);
+  assert.ok(db.prepare(`
+    SELECT session_ref FROM supabase_admin_session_history
+    WHERE user_id = ? AND status = 'account_disabled'
+  `).get(authUser.id));
 });
