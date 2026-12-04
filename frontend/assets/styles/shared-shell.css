@@ -906,6 +906,98 @@ img.rafa-image-error {
   background-image: none;
 }
 
+.site-analytics-consent[hidden] {
+  display: none !important;
+}
+
+.site-analytics-consent {
+  position: fixed;
+  z-index: 120;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: max(16px, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: 1060px;
+  margin-inline: auto;
+  padding: 20px 22px;
+  border: 1px solid #d8cfc0;
+  border-radius: 14px;
+  color: #24211e;
+  background: #fbf8f1;
+  box-shadow: 0 18px 60px rgba(32, 27, 21, 0.22);
+  font-family: Inter, Arial, sans-serif;
+}
+
+.site-analytics-consent-copy h2 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.site-analytics-consent-copy p {
+  max-width: 650px;
+  margin: 0;
+  color: #625c53;
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.site-analytics-consent-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 9px;
+}
+
+.site-analytics-consent-actions button,
+.shared-privacy-settings {
+  min-height: 40px;
+  padding: 9px 14px;
+  border: 1px solid #777064;
+  border-radius: 7px;
+  color: #24211e;
+  background: transparent;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.site-analytics-consent-actions button[data-consent="accept"] {
+  border-color: #24211e;
+  color: #fff;
+  background: #24211e;
+}
+
+.site-analytics-consent button:focus-visible,
+.shared-privacy-settings:focus-visible {
+  outline: 3px solid #d9541e;
+  outline-offset: 3px;
+}
+
+.shared-privacy-settings {
+  min-height: auto;
+  margin-left: 12px;
+  padding: 4px 8px;
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-size: inherit;
+}
+
+@media (max-width: 760px) {
+  .site-analytics-consent {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 14px;
+    padding: 17px;
+  }
+
+  .site-analytics-consent-actions {
+    justify-content: flex-end;
+  }
+}
+
 .rafa-background-loading {
   background-color: #e6e1d9;
   animation: rafa-background-pulse 1.2s ease-in-out infinite alternate;

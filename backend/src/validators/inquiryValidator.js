@@ -46,7 +46,12 @@ const inquirySubmissionSchema = z.object({
   type: z.enum(INQUIRY_TYPES),
   name: textField(100).pipe(z.string().min(2).regex(NAME_PATTERN, 'Name contains unsupported characters.')),
   email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
-  phone: z.union([z.literal(''), z.string().trim().regex(/^[0-9+\-()\s]{7,20}$/)]).optional(),
+  phone: z.string().trim()
+    .regex(/^\+?[0-9()\s-]{6,19}$/, 'Enter a valid phone number.')
+    .refine((value) => {
+      const digitCount = value.replace(/\D/g, '').length;
+      return digitCount >= 7 && digitCount <= 15;
+    }, 'Enter a phone number with 7 to 15 digits.'),
   message: textField(2000).pipe(z.string().min(1, 'Message is required.')),
   details: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,49}$/), z.union([
     textField(1000),

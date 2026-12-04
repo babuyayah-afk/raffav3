@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700&family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/styles/shared-shell.css">
 <script src="assets/js/publicContent.js" defer></script>
+<script src="assets/js/site-analytics.js" defer></script>
 <script src="assets/js/footer.js" defer></script>
 <style>
 :root{--cream:#F3EEE3;--ink:#111111;--orange:#D9541E;--paper:#FBF8F1;--sand:#E8E1D2;--line:rgba(17,17,17,.12);--mute:#6d675c;--ease:cubic-bezier(.65,.05,.2,1);--sans:"Bricolage Grotesque",system-ui,sans-serif;--serif:"Instrument Serif",Georgia,serif;--mono:"DM Mono",ui-monospace,monospace;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -37,7 +38,7 @@ nav.solid{border-color:var(--line)}
 nav .wrap{display:flex;align-items:center;justify-content:space-between;height:68px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;letter-spacing:-.03em}
 .logo i{width:26px;height:26px;border-radius:7px;background:var(--orange);display:grid;place-items:center;color:var(--cream);font-family:var(--serif);font-style:italic;font-size:19px;font-weight:400}
-.links{display:flex;gap:34px;font-size:14px}.links a{color:#3b372f;transition:color .2s}.links a:hover{color:var(--orange)}
+.links{display:flex;gap:34px;font-size:14px}.links a{color:#3b372f;transition:color .2s}.links a:hover{color:var(--orange)}.links a[hidden],.shared-footer-group a[hidden]{display:none!important}
 .nr{display:flex;align-items:center;gap:22px;font-size:14px}.nr .btn{padding:10px 20px;font-size:14px;background:var(--ink)}
 .menu-toggle{display:none;width:40px;height:40px;place-items:center;border:1px solid var(--line);border-radius:50%;color:var(--ink)}
 .menu-toggle svg{width:18px;height:18px}
@@ -53,7 +54,7 @@ nav .wrap{display:flex;align-items:center;justify-content:space-between;height:6
 @keyframes draw{to{stroke-dashoffset:0}}
 .hero p.sub{max-width:470px;font-size:17px;color:#3b372f;margin-bottom:32px}
 .cta{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin-bottom:34px}
-.play{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:500}
+.play{display:flex;align-items:center;gap:12px;padding:0;border:0;background:transparent;color:inherit;font-family:inherit;font-size:14px;font-weight:500;text-align:left;cursor:pointer}
 .play i{width:42px;height:42px;border-radius:50%;border:1px solid var(--ink);display:grid;place-items:center;transition:.3s}.play:hover i{background:var(--ink);color:var(--cream)}
 .rate{display:flex;align-items:center;gap:14px;font-size:13px;color:var(--mute)}
 .av{display:flex}.av i{width:32px;height:32px;border-radius:50%;border:2px solid var(--cream);margin-left:-8px;display:grid;place-items:center;font:500 11px var(--sans);font-style:normal;color:var(--cream)}.av i:first-child{margin:0}
@@ -284,7 +285,7 @@ footer{background:var(--ink);color:#b9b3a6;padding:44px 0;font-size:13px}footer 
 <div class="ann"><b>Indicative market guide</b> · Prices are examples from one Nairobi event provider, not RAFA quotes. Final costs vary by scope, date, venue, guest count and inclusions.</div>
 <nav id="nav" aria-label="Primary navigation"><div class="wrap">
  <a class="logo" href="index.html"><i>R</i>RaFa</a>
- <div class="links" id="primaryLinks"><a href="#services">Services</a><a href="#work">Work</a><a href="#process">Process</a><a href="#packages">Pricing</a><a href="#faq">FAQ</a><a href="apparels.html">Apparels</a><a href="contact.html">Contact</a></div>
+ <div class="links" id="primaryLinks"><a href="#services">Services</a><a href="#work" data-portfolio-link hidden>Work</a><a href="#process">Process</a><a href="#packages">Pricing</a><a href="#faq">FAQ</a><a href="apparels.html">Apparels</a><a href="contact.html">Contact</a></div>
  <div class="nr"><a href="cart.html">Cart</a><a class="btn" href="contact.html?topic=events">Plan my event</a><button class="menu-toggle" id="navMenuToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primaryLinks"><svg viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1 2h18M1 8h18M1 14h18"/></svg></button></div>
 </div></nav>
 
@@ -294,7 +295,7 @@ footer{background:var(--ink);color:#b9b3a6;padding:44px 0;font-size:13px}footer 
   <div>
    <h1>The events team that <em>never drops the ball.<svg viewBox="0 0 300 20" preserveAspectRatio="none"><path d="M3 13 C60 5, 140 4, 210 8 S280 11, 297 5"/></svg></em></h1>
    <p class="sub">RaFa plans, designs and runs your wedding, summit or concert — vendors, décor, timelines and day-of. You wake up to a done list, not a to-do list.</p>
-   <div class="cta"><a class="btn" href="#plan">Plan my event →</a><a class="play" href="#work"><i>▶</i>Watch the 2 min showreel</a></div>
+   <div class="cta"><a class="btn" href="#plan">Plan my event →</a><button class="play" id="heroShowreel" type="button"><i aria-hidden="true">▶</i>Watch the 2 min showreel</button></div>
    <div class="rate"><div>Weddings · Corporate events · Concerts · Private celebrations</div></div>
   </div>
   <div class="stage">
@@ -423,7 +424,7 @@ footer{background:var(--ink);color:#b9b3a6;padding:44px 0;font-size:13px}footer 
   </div>
   <div class="shared-footer-group">
    <h2>Explore</h2>
-   <a href="index.html">Home</a><a href="contact.html?topic=events">Events</a><a href="index.html#work">Work</a><a href="contact.html?topic=desserts">Celebration desserts</a><a href="apparels.html">Apparels</a><a href="cart.html">Apparel cart</a>
+   <a href="index.html">Home</a><a href="contact.html?topic=events">Events</a><a href="index.html#work" data-portfolio-link hidden>Work</a><a href="contact.html?topic=desserts">Celebration desserts</a><a href="apparels.html">Apparels</a><a href="cart.html">Apparel cart</a>
   </div>
   <div class="shared-footer-group shared-footer-help">
    <h2>Help &amp; information</h2>
@@ -473,7 +474,7 @@ else heroImage.addEventListener("load",showHeroImage,{once:true});
 heroImage.addEventListener("error",event=>console.error("Unable to load the homepage hero image:",event));
 heroVideo.addEventListener("loadeddata",()=>heroPhoto.classList.add("has-media"),{once:true});
 heroVideo.addEventListener("error",event=>{console.error("Unable to load the homepage hero video:",event);heroVideoPlay.hidden=false});
-heroVideoPlay.addEventListener("click",()=>{
+const playHeroVideo=()=>{
  heroVideoRequested=true;
  heroVideo.controls=true;
  heroVideo.removeAttribute("aria-hidden");
@@ -487,7 +488,9 @@ heroVideoPlay.addEventListener("click",()=>{
   heroVideoPlay.hidden=false;
   console.error("Unable to play the homepage hero video:",error);
  });
-});
+};
+heroVideoPlay.addEventListener("click",playHeroVideo);
+$("#heroShowreel").addEventListener("click",playHeroVideo);
 document.addEventListener("visibilitychange",()=>{
  if(document.hidden){heroVideo.pause();caseVideos.forEach(video=>video.pause())}
  else if(heroVideoRequested&&!reducedMotion.matches)heroVideo.play().catch(error=>console.error("Unable to resume the homepage hero video:",error))

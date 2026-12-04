@@ -23,7 +23,9 @@ const { parseFrontendOrigins } = require('./config/env');
 const { configureSecurity } = require('./security');
 const { validateTestimonial } = require('./validators/testimonialValidator');
 const { createWebsiteDataRouter } = require('./routes/websiteDataRoutes');
+const { createAnalyticsRouter } = require('./routes/analyticsRoutes');
 const { createShowcaseRouter } = require('./routes/showcaseRoutes');
+const { createFileManagerRouter } = require('./routes/fileManagerRoutes');
 const { createInquiryRouter } = require('./routes/inquiryRoutes');
 const { createOperationsRouter } = require('./routes/operationsRoutes');
 const { createProductCatalogRouter } = require('./routes/productCatalogRoutes');
@@ -31,7 +33,9 @@ const { createInventoryRouter } = require('./routes/inventoryRoutes');
 const { createOrderRouter } = require('./routes/orderRoutes');
 const { createDeliveryRouter } = require('./routes/deliveryRoutes');
 const { createWebsiteRepository } = require('./repositories/websiteRepository');
+const { createAnalyticsRepository } = require('./repositories/analyticsRepository');
 const { createShowcaseRepository } = require('./repositories/showcaseRepository');
+const { createFileManagerRepository } = require('./repositories/fileManagerRepository');
 const { createInquiryRepository } = require('./repositories/inquiryRepository');
 const { createOperationsRepository } = require('./repositories/operationsRepository');
 const { createProductCatalogRepository } = require('./repositories/productCatalogRepository');
@@ -44,6 +48,9 @@ const { createDarajaMpesa } = require('./services/darajaMpesa');
 const { createApparelCheckoutExpiry } = require('./services/apparelCheckoutExpiry');
 const { createInventoryAlerts } = require('./services/inventoryAlerts');
 const { createSupabaseAdminAuth } = require('./services/supabaseAdminAuth');
+const { createMatrixChatService } = require('./services/matrixChat');
+const { createMatrixChatRouter } = require('./routes/matrixChatRoutes');
+const { MAX_UPLOAD_BYTES } = require('./services/fileManagerUploads');
 
 const app = express();
 const allowedOrigins = parseFrontendOrigins(process.env.FRONTEND_ORIGINS);
@@ -63,14 +70,24 @@ const ADMIN_MANAGE_ROLES = ['owner', 'manager'];
 const ADMIN_STATUS_ROLES = ['owner', 'manager', 'support'];
 const MAX_ORDER_REQUEST_TOTAL = 100000000;
 let websiteRepository = null;
+let analyticsRepository = null;
 let supabaseAdminClient = null;
 let supabaseAdminAuth = null;
 let adminAuthDatabase = null;
 
 // Security + body parsing
-configureSecurity(app, allowedOrigins);
+configureSecurity(
+  app,
+  allowedOrigins,
+  process.env.SUPABASE_URL,
+  process.env.MATRIX_HOMESERVER_URL
+);
 app.use('/public/inquiries', express.json({ limit: '8mb' }));
 app.use('/api/admin/media', express.json({ limit: '8mb' }));
+app.use('/api/admin/file-manager/upload', express.raw({
+  type: '*/*',
+  limit: MAX_UPLOAD_BYTES
+}));
 app.use('/api/admin/inventory/bulk-adjustments', express.json({ limit: '6mb' }));
 app.use(express.json({ limit: '100kb' }));
 app.use('/api/admin', (req, res, next) => {
@@ -131,6 +148,13 @@ const publicInquiryLimiter = rateLimit({
     });
   }
 });
+const publicAnalyticsLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_requests' }
+});
 const testimonialLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
@@ -154,6 +178,13 @@ const adminLimiter = rateLimit({
     const routePath = req.route?.path || req.path;
     return `${req.ip}:${req.method}:${req.baseUrl}${routePath}`;
   }
+});
+const chatSessionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_requests', message: 'Please wait before reconnecting chat.' }
 });
 const adminLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -215,6 +246,52 @@ if (websiteDataProvider === 'supabase' || adminAuthProvider === 'supabase') {
     });
     app.use('/api/admin/auth', supabaseAdminAuth.router);
   }
+}
+
+const matrixChatService = createMatrixChatService({ env: process.env });
+app.locals.matrixChatService = matrixChatService;
+if (adminAuthProvider === 'supabase') {
+    async function listActiveChatProfiles(search) {
+      let query = supabaseAdminClient.from('admin_profiles')
+        .select('id,display_name,role_key')
+        .eq('is_active', true)
+        .order('display_name')
+        .limit(100);
+      if (search) query = query.ilike('display_name', `%${search}%`);
+      const result = await query;
+      if (result.error) throw new Error('Active chat contact lookup failed.');
+      return (result.data || []).map((profile) => ({
+        id: profile.id,
+        displayName: profile.display_name,
+        role: profile.role_key,
+        isActive: true
+      }));
+    }
+
+    async function findActiveChatProfile(profileId) {
+      const result = await supabaseAdminClient.from('admin_profiles')
+        .select('id,display_name,role_key,is_active')
+        .eq('id', profileId)
+        .eq('is_active', true)
+        .maybeSingle();
+      if (result.error) throw new Error('Active chat contact lookup failed.');
+      if (!result.data) return null;
+      return {
+        id: result.data.id,
+        displayName: result.data.display_name,
+        role: result.data.role_key,
+        isActive: result.data.is_active
+      };
+    }
+
+  app.use(createMatrixChatRouter({
+    service: matrixChatService,
+    limiter: chatSessionLimiter,
+    requireAllowedOrigin,
+      requireAdmin,
+      listActiveProfiles: listActiveChatProfiles,
+      findActiveProfile: findActiveChatProfile
+  }));
 }
 
 const editableContentKeys = new Set([
@@ -881,7 +958,9 @@ function validateOrderRequest(body) {
 
 if (websiteDataProvider === 'supabase') {
   websiteRepository = createWebsiteRepository(supabaseAdminClient);
+  analyticsRepository = createAnalyticsRepository(supabaseAdminClient);
   const showcaseRepository = createShowcaseRepository(supabaseAdminClient);
+  const fileManagerRepository = createFileManagerRepository(supabaseAdminClient);
   const inquiryRepository = createInquiryRepository(supabaseAdminClient);
   const operationsRepository = createOperationsRepository(supabaseAdminClient);
   const productCatalogRepository = createProductCatalogRepository(supabaseAdminClient);
@@ -923,6 +1002,12 @@ if (websiteDataProvider === 'supabase') {
   }));
   app.use(createShowcaseRouter({
     repository: showcaseRepository,
+    limiters: { admin: adminLimiter },
+    requireAdmin,
+    requirePermission
+  }));
+  app.use(createFileManagerRouter({
+    repository: fileManagerRepository,
     limiters: { admin: adminLimiter },
     requireAdmin,
     requirePermission
@@ -977,6 +1062,15 @@ if (websiteDataProvider === 'supabase') {
   app.locals.orderRepository = orderRepository;
   app.locals.deliveryRepository = deliveryRepository;
 }
+
+app.use(createAnalyticsRouter({
+  repository: analyticsRepository,
+  adminLimiter,
+  publicLimiter: publicAnalyticsLimiter,
+  requireAllowedOrigin,
+  requireAdmin,
+  requirePermission
+}));
 
 // POST /api/order-requests
 app.post('/api/order-requests', orderLimiter, (req, res) => {

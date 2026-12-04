@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#ffffff">
   <meta name="rafa-api-base" content="">
   <title>RaFFA ADmin — Dashboard</title>
+  <script src="admin-preferences.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -19,7 +20,14 @@
   <link rel="stylesheet" href="inventory.css">
   <link rel="stylesheet" href="orders.css">
   <link rel="stylesheet" href="delivery.css">
+  <link rel="stylesheet" href="file-manager.css">
+  <link rel="stylesheet" href="chat.css">
+  <link rel="stylesheet" href="analytics.css">
   <script src="dashboard.js" defer></script>
+  <script src="analytics.js" defer></script>
+  <script src="matrix-sdk.bundle.js" defer></script>
+  <script src="chat.js" defer></script>
+  <script src="file-manager.js" defer></script>
   <script src="inbox.js" defer></script>
   <script src="website-content.js" defer></script>
   <script src="showcase-admin.js" defer></script>
@@ -102,11 +110,19 @@
               </div>
               <div class="display-scale-control" role="group" aria-label="Adjust admin display size">
                 <button type="button" id="decreaseDisplayScale" aria-label="Decrease display size">A-</button>
-                <input id="displayScaleRange" type="range" min="80" max="130" step="10" value="100" aria-label="Display size" aria-valuetext="100 percent">
+                <input id="displayScaleRange" type="range" min="60" max="200" step="20" value="100" aria-label="Display size" aria-valuetext="100 percent">
                 <button type="button" id="increaseDisplayScale" aria-label="Increase display size">A+</button>
               </div>
               <div class="display-scale-range-labels" aria-hidden="true"><span>Compact</span><span>Large</span></div>
               <button class="display-scale-reset" type="button" id="resetDisplayScale">Reset to default</button>
+              <section class="font-size-setting" aria-labelledby="fontSizeHeading">
+                <div class="font-size-heading"><strong id="fontSizeHeading">Font size</strong><output id="fontSizeValue" aria-live="polite">Default</output></div>
+                <div class="font-size-options" role="group" aria-label="Adjust admin font size">
+                  <button type="button" class="font-size-option" data-font-size="small" aria-pressed="false">Small</button>
+                  <button type="button" class="font-size-option" data-font-size="default" aria-pressed="true">Default</button>
+                  <button type="button" class="font-size-option" data-font-size="large" aria-pressed="false">Large</button>
+                </div>
+              </section>
             </div>
           </div>
           <button class="header-button icon-only theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode" aria-pressed="false"><span data-icon="moon"></span></button>
@@ -121,7 +137,7 @@
       </header>
 
       <main class="dashboard-content">
-        <div id="dashboardView">
+        <div id="dashboardView" hidden>
         <section class="welcome"><h1 id="adminWelcomeTitle">Welcome back</h1><p>Track your sales activity, leads and deals here.</p></section>
         <section class="operations-dashboard" id="operationsDashboardWidget" aria-labelledby="operationsDashboardTitle">
           <div class="operations-dashboard-heading"><div><p class="page-eyebrow">EVENTS &amp; DESSERTS</p><h2 id="operationsDashboardTitle">Operations at a glance</h2></div><button class="website-secondary" type="button" data-nav-target="Bookings">Open bookings</button></div>
@@ -179,6 +195,37 @@
           </section>
         </div>
         </div>
+        <section class="analytics-view" id="analyticsView" aria-labelledby="analyticsTitle">
+          <header class="analytics-heading">
+            <div>
+              <p class="page-eyebrow">RAFA BUSINESS INSIGHTS</p>
+              <h1 id="analyticsTitle">Overview</h1>
+              <p id="analyticsDescription">Permission-filtered operational trends across RAFA.</p>
+            </div>
+            <label class="analytics-period">Reporting period
+              <select id="analyticsPeriod" aria-label="Analytics reporting period">
+                <option value="7">Last 7 days</option>
+                <option value="30" selected>Last 30 days</option>
+                <option value="90">Last 90 days</option>
+                <option value="365">Last 365 days</option>
+              </select>
+            </label>
+          </header>
+          <nav class="analytics-modules" aria-label="Analytics modules">
+            <button type="button" data-analytics-module="Overview" aria-current="page">Overview</button>
+            <button type="button" data-analytics-module="Commerce">Commerce</button>
+            <button type="button" data-analytics-module="Website">Website</button>
+            <button type="button" data-analytics-module="Finance">Finance</button>
+            <button type="button" data-analytics-module="Operations">Operations</button>
+            <button type="button" data-analytics-module="Inventory">Inventory</button>
+            <button type="button" data-analytics-module="Chat">Chat</button>
+            <button type="button" data-analytics-module="Administration">Administration</button>
+            <button type="button" data-analytics-module="Marketing">Marketing</button>
+          </nav>
+          <p class="analytics-status" id="analyticsStatus" role="status" aria-live="polite">Checking administrator session…</p>
+          <div class="analytics-metrics" id="analyticsMetrics"></div>
+          <div class="analytics-content" id="analyticsContent"></div>
+        </section>
         <section class="admin-page-view" id="adminPageView" aria-live="polite" hidden>
           <div class="admin-page-heading">
             <div><p class="page-eyebrow" id="pageEyebrow">WORKSPACE</p><h1 id="pageTitle">CRM</h1><p id="pageDescription"></p></div>
@@ -188,6 +235,110 @@
           <div class="page-tabs" id="pageTabs" role="tablist"></div>
           <div class="page-layout" id="pageLayout"></div>
           <p class="page-demo-note">UI preview only · Sample data is stored in this page session and is not sent to a server.</p>
+        </section>
+        <section class="admin-chat" id="chatView" aria-labelledby="chatTitle" hidden>
+          <div class="admin-chat-workspace" data-chat-workspace data-selected="false" data-details-visible="false">
+            <nav class="admin-chat-navigation" aria-label="Chat navigation">
+              <div class="admin-chat-navigation-heading">
+                <h1 id="chatTitle">Inbox</h1>
+                <button class="admin-chat-new-button" type="button" data-chat-new disabled aria-label="New conversation" title="New conversation">+</button>
+              </div>
+              <div class="admin-chat-account">
+                <span class="admin-chat-account-avatar" data-chat-account-avatar aria-hidden="true">R</span>
+                <span class="admin-chat-account-copy"><strong data-chat-account-name>RAFA team member</strong><small data-chat-status role="status" aria-live="polite">Not connected</small></span>
+              </div>
+              <div class="admin-chat-navigation-section">
+                <h2>Conversations</h2>
+                <button class="admin-chat-filter-button" type="button" data-chat-room-filter="all" aria-pressed="true"><span aria-hidden="true">▦</span> All chats</button>
+                <button class="admin-chat-filter-button" type="button" data-chat-room-filter="direct" aria-pressed="false"><span aria-hidden="true">◉</span> Direct messages</button>
+                <button class="admin-chat-filter-button" type="button" data-chat-room-filter="groups" aria-pressed="false"><span aria-hidden="true">◌</span> Groups</button>
+              </div>
+              <p class="admin-chat-navigation-note">Encrypted chats are visible only to their members.</p>
+            </nav>
+            <aside class="admin-chat-sidebar" aria-label="Conversation list">
+              <div class="admin-chat-sidebar-heading">
+                <h2 data-chat-list-title>All chats</h2>
+                <label class="admin-chat-search">
+                  <span class="sr-only">Search chats</span>
+                  <input type="search" data-chat-filter placeholder="Search chats" autocomplete="off">
+                </label>
+              </div>
+              <div class="admin-chat-room-list" data-chat-rooms aria-live="polite">
+                <p class="admin-chat-empty">Connect to the secure chat service to load your conversations.</p>
+              </div>
+            </aside>
+            <section class="admin-chat-thread" aria-label="Conversation">
+              <div class="admin-chat-thread-empty" data-chat-empty>
+                <span class="admin-chat-lock" aria-hidden="true">◇</span>
+                <h2>Select a conversation</h2>
+                <p>Choose an encrypted chat, or start a new conversation with your team.</p>
+              </div>
+              <div class="admin-chat-thread-content" data-chat-thread hidden>
+                <header class="admin-chat-room-heading">
+                  <div>
+                    <h2 data-chat-room-name></h2>
+                    <p><span class="admin-chat-secure-dot" aria-hidden="true"></span> End-to-end encrypted</p>
+                  </div>
+                  <button class="admin-chat-details-toggle" type="button" data-chat-details-toggle aria-expanded="false" aria-controls="chatDetails" disabled>Details</button>
+                </header>
+                <div class="admin-chat-timeline" data-chat-timeline role="log" aria-live="polite" aria-relevant="additions"></div>
+                <form class="admin-chat-compose" data-chat-compose>
+                  <label class="sr-only" for="chatMessageInput">Write a message</label>
+                  <textarea id="chatMessageInput" name="message" rows="2" maxlength="4000" placeholder="Write a message..." required disabled></textarea>
+                  <button class="page-primary-button" type="submit" disabled>Send</button>
+                </form>
+              </div>
+            </section>
+            <aside class="admin-chat-details" id="chatDetails" data-chat-details data-visible="false" aria-label="Conversation details">
+              <div class="admin-chat-details-heading">
+                <h2>Details</h2>
+                <button class="admin-chat-details-close" type="button" data-chat-details-toggle aria-label="Hide conversation details" aria-expanded="false" aria-controls="chatDetails" disabled>×</button>
+              </div>
+              <div class="admin-chat-details-room">
+                <span class="admin-chat-details-avatar" data-chat-details-avatar aria-hidden="true">C</span>
+                <h3 data-chat-details-name>Select a chat</h3>
+                <p data-chat-details-kind>Private team conversation</p>
+              </div>
+              <section class="admin-chat-members">
+                <h3>Members <span data-chat-member-count></span></h3>
+                <ul data-chat-members></ul>
+              </section>
+              <section class="admin-chat-encryption">
+                <span class="admin-chat-encryption-icon" aria-hidden="true">◇</span>
+                <div><strong>End-to-end encryption</strong><p>Only members’ devices can read messages in this conversation.</p></div>
+              </section>
+            </aside>
+          </div>
+          <dialog class="admin-chat-dialog" data-chat-dialog aria-labelledby="chatDialogTitle">
+            <form class="admin-chat-dialog-form" data-chat-create-form>
+              <header>
+                <div><p class="page-eyebrow">SECURE CONVERSATION</p><h2 id="chatDialogTitle">New conversation</h2></div>
+                <button class="admin-chat-icon-button" type="button" data-chat-dialog-close aria-label="Close">×</button>
+              </header>
+              <label class="admin-chat-group-option">
+                <input type="checkbox" data-chat-group-toggle>
+                <span>Create a group conversation</span>
+              </label>
+              <label class="admin-chat-group-name" data-chat-group-name hidden>
+                <span>Group name</span>
+                <input type="text" name="groupName" maxlength="80" autocomplete="off" placeholder="e.g. Event planning">
+              </label>
+              <label class="admin-chat-contact-search">
+                <span>Find active team members</span>
+                <input type="search" data-chat-contact-search maxlength="80" autocomplete="off" placeholder="Search by name">
+              </label>
+              <div class="admin-chat-contact-list" data-chat-contact-list aria-live="polite">
+                <p class="admin-chat-empty">Search active team members to begin.</p>
+              </div>
+              <footer>
+                <p class="admin-chat-dialog-status" data-chat-dialog-status role="status" aria-live="polite"></p>
+                <div>
+                  <button class="page-quiet-button" type="button" data-chat-dialog-close>Cancel</button>
+                  <button class="page-primary-button" type="submit" data-chat-create disabled>Create conversation</button>
+                </div>
+              </footer>
+            </form>
+          </dialog>
         </section>
         <section class="inbox-view" id="inboxView" aria-labelledby="inboxTitle" hidden>
           <header class="inbox-heading">
@@ -269,6 +420,121 @@
         </section>
         <section class="catalogue-view" id="apparelCatalogueView" aria-labelledby="catalogueTitle" hidden></section>
         <section class="delivery-management-view" id="deliveryManagementView" hidden></section>
+        <section class="file-manager-view" id="fileManagerView" aria-labelledby="fileManagerTitle" hidden>
+          <header class="fm-heading">
+            <div>
+              <p class="page-eyebrow">ASSET LIBRARY</p>
+              <h1 id="fileManagerTitle">File Manager</h1>
+              <p>Manage the media used across RAFA Events, products, and website content.</p>
+            </div>
+            <div class="fm-heading-actions">
+              <button class="website-secondary" id="fmNewFolder" type="button">New folder</button>
+              <button class="page-primary-button" id="fmChooseFiles" type="button">Upload files</button>
+              <input id="fmFileInput" type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif,application/pdf,video/mp4,video/webm,text/plain,text/csv" hidden>
+            </div>
+          </header>
+          <div class="fm-dropzone" id="fmDropzone" tabindex="0" role="group" aria-label="Choose files or drop files here to upload">
+            <span class="fm-drop-icon" aria-hidden="true">↑</span>
+            <div><strong>Drop files here to upload</strong><span id="fmUploadLimits">or choose from your device · 50 MB max per file · Images, video, PDF, text and CSV</span></div>
+            <button class="website-secondary" id="fmDropBrowse" type="button">Browse files</button>
+          </div>
+          <section class="fm-queue" id="fmQueue" aria-label="Upload queue" hidden>
+            <div class="fm-queue-heading"><h2>Upload queue</h2><button class="fm-icon-button" id="fmClearQueue" type="button">Clear completed</button></div>
+            <div id="fmQueueItems"></div>
+          </section>
+          <div class="fm-workspace">
+            <aside class="fm-sidebar" aria-label="Asset navigation">
+              <nav class="fm-system-folders" aria-label="System folders">
+                <button class="fm-folder-link active" type="button" data-fm-filter="all"><span aria-hidden="true">▦</span> All assets</button>
+                <button class="fm-folder-link" type="button" data-fm-filter="recent"><span aria-hidden="true">◷</span> Recent</button>
+                <button class="fm-folder-link" type="button" data-fm-filter="starred"><span aria-hidden="true">☆</span> Starred</button>
+              </nav>
+              <div class="fm-folder-heading"><h2>Folders</h2><button class="fm-icon-button" id="fmSidebarNewFolder" type="button" aria-label="Create folder">+</button></div>
+              <nav class="fm-custom-folders" id="fmFolders" aria-label="Custom folders"></nav>
+              <div class="fm-folder-heading"><h2>Collections</h2><button class="fm-icon-button" id="fmNewCollection" type="button" aria-label="Create collection">+</button></div>
+              <nav class="fm-custom-folders" id="fmCollections" aria-label="Asset collections"></nav>
+              <div class="fm-storage-note"><strong>Private asset storage</strong><span>Files are available to signed-in administrators only.</span></div>
+            </aside>
+            <div class="fm-main">
+              <nav class="fm-breadcrumbs" id="fmBreadcrumbs" aria-label="Folder path"></nav>
+              <div class="fm-toolbar">
+                <label class="fm-search"><span aria-hidden="true">⌕</span><input id="fmSearch" type="search" maxlength="100" placeholder="Search name, description or metadata" aria-label="Search assets"></label>
+                <label class="fm-select-label">Type<select id="fmType"><option value="all">All types</option><option value="image">Images</option><option value="video">Video</option><option value="document">Documents</option></select></label>
+                <label class="fm-select-label">Sort<select id="fmSort"><option value="created_at">Date added</option><option value="display_name">Name</option><option value="file_size_bytes">File size</option></select></label>
+                <button class="fm-icon-button" id="fmSortOrder" type="button" aria-label="Sort descending">↓</button>
+                <div class="fm-view-toggle" role="group" aria-label="Asset layout">
+                  <button class="active" type="button" data-fm-view="grid" aria-pressed="true" aria-label="Grid view">▦</button>
+                  <button type="button" data-fm-view="list" aria-pressed="false" aria-label="List view">☷</button>
+                </div>
+              </div>
+              <details class="fm-advanced">
+                <summary>Advanced filters</summary>
+                <div>
+                  <label>Added after<input id="fmFromDate" type="date"></label>
+                  <label>Added before<input id="fmToDate" type="date"></label>
+                  <label>Minimum size (MB)<input id="fmMinSize" type="number" min="0" max="50" step="1" inputmode="numeric"></label>
+                  <label>Maximum size (MB)<input id="fmMaxSize" type="number" min="0" max="50" step="1" inputmode="numeric"></label>
+                  <button class="website-secondary" id="fmClearAdvanced" type="button">Clear filters</button>
+                </div>
+              </details>
+              <div class="fm-bulk-toolbar" id="fmBulkToolbar" hidden>
+                <strong id="fmSelectedCount">0 selected</strong>
+                <label class="fm-select-label"><span class="fm-sr-only">Move selected files to folder</span><select id="fmMoveFolder"></select></label>
+                <button class="website-secondary" id="fmMoveSelected" type="button">Move</button>
+                <label class="fm-select-label"><span class="fm-sr-only">Choose collection</span><select id="fmTargetCollection"></select></label>
+                <button class="website-secondary" id="fmAddSelectedToCollection" type="button">Add to collection</button>
+                <button class="website-secondary" id="fmRemoveSelectedFromCollection" type="button" hidden>Remove from collection</button>
+                <button class="website-secondary" id="fmDownloadSelected" type="button">Download</button>
+                <button class="fm-danger-button" id="fmArchiveSelected" type="button">Archive</button>
+                <button class="fm-icon-button" id="fmClearSelection" type="button" aria-label="Clear selection">×</button>
+              </div>
+              <div class="fm-status" id="fmStatus" role="status" aria-live="polite"></div>
+              <div class="fm-loading" id="fmLoading" aria-label="Loading assets" hidden><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="fm-assets" id="fmAssets" aria-live="polite"></div>
+              <div class="fm-empty" id="fmEmpty" hidden><span aria-hidden="true">▧</span><strong>No assets found</strong><p>Upload an asset or adjust your search and filters.</p></div>
+              <div class="fm-pagination"><span id="fmPageSummary"></span><div><button class="website-secondary" id="fmPrevious" type="button" disabled>Previous</button><button class="website-secondary" id="fmNext" type="button" disabled>Next</button></div></div>
+            </div>
+            <aside class="fm-details" id="fmDetails" aria-labelledby="fmDetailTitle" hidden>
+              <div class="fm-details-heading"><h2 id="fmDetailTitle">Asset details</h2><button class="fm-icon-button" id="fmCloseDetails" type="button" aria-label="Close asset details">×</button></div>
+              <div class="fm-preview" id="fmPreview"></div>
+              <div class="fm-file-meta" id="fmFileMeta"></div>
+              <section class="fm-usage"><h3>Used in</h3><div id="fmUsage"></div></section>
+              <form id="fmEditForm" class="fm-edit-form">
+                <label>Display name<input id="fmDisplayName" maxlength="160" required></label>
+                <label>Alternative text<input id="fmAltText" maxlength="500"></label>
+                <label>Description<textarea id="fmDescription" maxlength="2000" rows="3"></textarea></label>
+                <label>Category<input id="fmCategory" maxlength="80"></label>
+                <label>Tags <small>Separate with commas</small><input id="fmTags" maxlength="500"></label>
+                <label>Folder<select id="fmAssetFolder"></select></label>
+                <label class="fm-star-control"><input id="fmStarred" type="checkbox"> Star this asset</label>
+                <button class="page-primary-button" id="fmSaveDetails" type="submit">Save details</button>
+              </form>
+              <p class="fm-status" id="fmDetailStatus" role="status" aria-live="polite"></p>
+            </aside>
+          </div>
+          <dialog class="fm-folder-dialog" id="fmFolderDialog" aria-labelledby="fmFolderDialogTitle">
+            <form id="fmFolderForm">
+              <h2 id="fmFolderDialogTitle">Create folder</h2>
+              <label>Folder name<input id="fmFolderName" maxlength="100" required></label>
+              <label>Inside<select id="fmFolderParent"><option value="">All assets</option></select></label>
+              <p class="fm-status" id="fmFolderStatus" role="status" aria-live="polite"></p>
+              <div><button class="website-secondary" id="fmFolderCancel" type="button">Cancel</button><button class="page-primary-button" type="submit">Create folder</button></div>
+            </form>
+          </dialog>
+          <dialog class="fm-folder-dialog" id="fmCollectionDialog" aria-labelledby="fmCollectionDialogTitle">
+            <form id="fmCollectionForm">
+              <h2 id="fmCollectionDialogTitle">Create collection</h2>
+              <label>Collection name<input id="fmCollectionName" maxlength="100" required></label>
+              <label>Description<textarea id="fmCollectionDescription" maxlength="500" rows="3"></textarea></label>
+              <p class="fm-status" id="fmCollectionStatus" role="status" aria-live="polite"></p>
+              <div>
+                <button class="website-secondary" id="fmCollectionCancel" type="button">Cancel</button>
+                <button class="fm-danger-button" id="fmArchiveCollection" type="button" hidden>Archive collection</button>
+                <button class="page-primary-button" id="fmSaveCollection" type="submit">Create collection</button>
+              </div>
+            </form>
+          </dialog>
+        </section>
         <section class="website-content-view" id="websiteContentView" aria-live="polite" hidden>
           <div class="website-content-heading">
             <div><p class="page-eyebrow">WEBSITE MANAGEMENT</p><h1 id="websiteContentTitle">Website Content</h1><p id="websiteContentDescription">Edit homepage page text and publish changes to the website.</p></div>

@@ -19,6 +19,7 @@ const publicFiles = [
   'assets/styles/cart-page.css',
   'assets/styles/contact.css',
   'assets/js/shared-shell.js',
+  'assets/js/site-analytics.js',
   'assets/js/currency.js',
   'assets/js/media.js',
   'assets/js/heroMedia.js',

@@ -9,6 +9,7 @@ const { validateInquirySubmission } = require('../src/validators/inquiryValidato
 
 const calls = [];
 const logs = [];
+const validPhone = '+254 700 000 000';
 let captchaPasses = true;
 const repository = {
   async createInquiry(record) {
@@ -94,7 +95,7 @@ test('public inquiry saves normalized customer data and keeps notification failu
       type: 'events',
       name: ' Guest ',
       email: 'GUEST@example.test',
-      phone: '+254 700 000 000',
+      phone: validPhone,
       message: '<img src=x onerror=alert(1)>',
       details: { eventType: 'Birthday' },
       website: '',
@@ -108,10 +109,33 @@ test('public inquiry saves normalized customer data and keeps notification failu
   assert.equal(result.data.status, 'new');
   assert.equal(saved.name, 'Guest');
   assert.equal(saved.email, 'guest@example.test');
+  assert.equal(saved.phone, validPhone);
   assert.equal(saved.message, '<img src=x onerror=alert(1)>');
   assert.deepEqual(saved.details, { eventType: 'Birthday' });
   assert.ok(logs.some(([level, message]) =>
     level === 'error' && message.includes('immediately')));
+});
+
+test('public inquiry requires a valid phone number', async () => {
+  const beforeCount = calls.filter(([name]) => name === 'createInquiry').length;
+  for (const phone of [undefined, '', '123', '+++++++', '1234567890123456']) {
+    const response = await fetch(`${apiBase}/public/inquiries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'general',
+        name: 'General Customer',
+        email: 'general@example.test',
+        phone,
+        message: 'Please help with my inquiry.',
+        captchaToken: 'validated-token'
+      })
+    });
+    const result = await response.json();
+    assert.equal(response.status, 422);
+    assert.ok(result.details.some((issue) => issue.startsWith('phone:')));
+  }
+  assert.equal(calls.filter(([name]) => name === 'createInquiry').length, beforeCount);
 });
 
 test('public inquiry requires a non-empty message', async () => {
@@ -124,6 +148,7 @@ test('public inquiry requires a non-empty message', async () => {
         type: 'general',
         name: 'General Customer',
         email: 'general@example.test',
+        phone: validPhone,
         message,
         captchaToken: 'validated-token'
       })
@@ -140,6 +165,7 @@ test('public inquiry image inputs enforce count, type, and total source size', (
     type: 'general',
     name: 'Image Customer',
     email: 'image@example.test',
+    phone: validPhone,
     message: 'Please review these reference images.',
     captchaToken: 'validated-token'
   };
@@ -202,6 +228,7 @@ test('processed reference images exceeding the storage total are rejected before
         type: 'general',
         name: 'Image Customer',
         email: 'image@example.test',
+        phone: validPhone,
         message: 'Please review these reference images.',
         captchaToken: 'validated-token',
         referenceImages: Array.from({ length: 3 }, (_, index) => ({
@@ -224,6 +251,7 @@ test('processed reference images exceeding the storage total are rejected before
         type: 'general',
         name: 'Image Customer',
         email: 'image@example.test',
+        phone: validPhone,
         message: 'Please review these reference images.',
         captchaToken: 'validated-token',
         referenceImages: Array.from({ length: 3 }, (_, index) => ({
@@ -261,6 +289,7 @@ test('invalid or MIME-mismatched reference image content is rejected before uplo
         type: 'general',
         name: 'Image Customer',
         email: 'image@example.test',
+        phone: validPhone,
         message: 'Please review this reference image.',
         captchaToken: 'validated-token',
         referenceImages: [{ name: 'reference.png', data }]
@@ -288,6 +317,7 @@ test('other event inquiries require and retain a short event description', async
         type: 'events',
         name: 'Event Customer',
         email: 'event@example.test',
+        phone: validPhone,
         message: 'Please help me plan this event.',
         details,
         captchaToken: 'validated-token'
@@ -306,6 +336,7 @@ test('other event inquiries require and retain a short event description', async
       type: 'events',
       name: 'Event Customer',
       email: 'event@example.test',
+      phone: validPhone,
       message: 'Please help me plan this event.',
       details: { eventType: 'Other', eventTypeOther: 'Retirement celebration' },
       captchaToken: 'validated-token'
@@ -329,6 +360,7 @@ test('other dessert inquiries require and retain a short dessert description', a
       type: 'desserts',
       name: 'Dessert Customer',
       email: 'dessert@example.test',
+      phone: validPhone,
       message: 'I need a custom dessert.',
       details: { dessertType: 'Other desserts' },
       captchaToken: 'validated-token'
@@ -346,6 +378,7 @@ test('other dessert inquiries require and retain a short dessert description', a
       type: 'desserts',
       name: 'Dessert Customer',
       email: 'dessert@example.test',
+      phone: validPhone,
       message: 'I need a custom dessert.',
       details: {
         dessertType: 'Other desserts',
@@ -372,6 +405,7 @@ test('other apparel inquiries require and retain a short category description', 
       type: 'apparels',
       name: 'Apparel Customer',
       email: 'apparel@example.test',
+      phone: validPhone,
       message: 'I am looking for custom apparel.',
       details: { apparelCategory: 'Other' },
       captchaToken: 'validated-token'
@@ -389,6 +423,7 @@ test('other apparel inquiries require and retain a short category description', 
       type: 'apparels',
       name: 'Apparel Customer',
       email: 'apparel@example.test',
+      phone: validPhone,
       message: 'I am looking for custom apparel.',
       details: {
         apparelCategory: 'Other',
@@ -433,6 +468,7 @@ test('public inquiry field values and detail keys use the allowed options', asyn
       body: JSON.stringify({
         ...inquiry,
         email: 'validation@example.test',
+        phone: validPhone,
         message: 'Please help with my inquiry.',
         captchaToken: 'validated-token'
       })
@@ -451,6 +487,7 @@ test('honeypot submissions are rejected and logged without reaching storage', as
       type: 'general',
       name: 'Spam bot',
       email: 'bot@example.test',
+      phone: validPhone,
       message: 'I have a question.',
       website: 'filled by bot',
       captchaToken: 'token'
@@ -472,6 +509,7 @@ test('failed CAPTCHA rejects the submission before storage', async () => {
         type: 'general',
         name: 'Human Customer',
         email: 'human@example.test',
+        phone: validPhone,
         message: 'Please help with my inquiry.',
         captchaToken: 'invalid-token'
       })
@@ -495,6 +533,7 @@ test('reference images are decoded, re-encoded as WebP, and stored with random p
       type: 'desserts',
       name: 'Image Guest',
       email: 'image@example.test',
+      phone: validPhone,
       message: 'I would like to order a cake.',
       details: { dessertType: 'Celebration cake' },
       captchaToken: 'token',

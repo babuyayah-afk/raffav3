@@ -151,17 +151,6 @@ const pageViews = {
     sideItems: [['Inbox', '12 unread'], ['Sent', '86 this week'], ['Drafts', '4 messages']],
     chart: 'Inbox activity', type: 'inbox'
   },
-  Chat: {
-    description: 'Keep up with team conversations and recent messages.',
-    action: 'Start conversation',
-    metrics: [['18', 'Conversations', '+4 this week'], ['6', 'Unread messages', 'Across 3 chats'], ['8', 'Team members', 'Online now'], ['3', 'Pinned messages', 'Quick access']],
-    tableTitle: 'Recent conversations',
-    columns: ['Conversation', 'Members', 'Last message', 'Updated', 'Status'],
-    rows: [['Design team', '8 members', 'Updated the latest mockups', '2 min ago', 'Active'], ['Project launch', '5 members', 'Review the launch checklist', '18 min ago', 'Unread'], ['Olivia Rhye', 'Direct message', 'Thanks for sharing!', '1 hour ago', 'Active'], ['Product updates', '12 members', 'New roadmap is ready', 'Yesterday', 'Unread']],
-    sideTitle: 'Chat overview',
-    sideItems: [['Unread messages', '6'], ['Active conversations', '18'], ['Online teammates', '8']],
-    chart: 'Conversation activity', type: 'chat'
-  },
   'File Manager': {
     description: 'Browse shared files and keep workspace documents organized.',
     action: 'Upload file',
@@ -212,43 +201,33 @@ function showToast(message) {
   showToast.timeout = window.setTimeout(() => { element.hidden = true; }, 2400);
 }
 
-const DISPLAY_SCALE_STORAGE_KEY = 'rafa-admin-display-scale';
-const DISPLAY_SCALE_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.3];
-
-function readDisplayScale() {
-  try {
-    const savedScale = window.localStorage.getItem(DISPLAY_SCALE_STORAGE_KEY);
-    if (savedScale === null) return 1;
-    const scale = Number(savedScale);
-    if (DISPLAY_SCALE_STEPS.includes(scale)) return scale;
-    console.warn('Ignoring an invalid saved admin display size.');
-    showToast('Saved display size was invalid; using the default.');
-  } catch (error) {
-    console.error('Unable to read the saved admin display size.', error);
-    showToast('Saved display size could not be read; using the default.');
-  }
-  return 1;
-}
-
-let displayScale = readDisplayScale();
+const DISPLAY_SCALE_STEPS = [60, 80, 100, 120, 140, 160, 180, 200];
+const adminPreferences = window.rafaAdminPreferences;
+let displayScale = adminPreferences.getDisplayScale();
+let fontSize = adminPreferences.getFontSize();
 
 function applyDisplayScale(persist = false) {
-  const percentage = Math.round(displayScale * 100);
-  document.body.style.setProperty('--admin-display-scale', String(displayScale));
-  document.body.classList.toggle('display-scale-large', displayScale > 1);
+  const percentage = displayScale;
+  document.body.classList.toggle('display-scale-large', displayScale > 100);
   $('#displayScaleValue').textContent = `${percentage}%`;
   $('#displayScaleRange').value = String(percentage);
   $('#displayScaleRange').setAttribute('aria-valuetext', `${percentage} percent`);
   $('#displayScaleToggle').setAttribute('aria-label', `Display size, ${percentage} percent`);
   $('#decreaseDisplayScale').disabled = displayScale === DISPLAY_SCALE_STEPS[0];
   $('#increaseDisplayScale').disabled = displayScale === DISPLAY_SCALE_STEPS[DISPLAY_SCALE_STEPS.length - 1];
-
-  if (!persist) return;
-  try {
-    window.localStorage.setItem(DISPLAY_SCALE_STORAGE_KEY, String(displayScale));
-  } catch (error) {
-    console.error('Unable to save the admin display size.', error);
+  if (persist && !adminPreferences.setDisplayScale(percentage)) {
     showToast('Display size changed for this session but could not be saved.');
+  }
+}
+
+function applyFontSize(persist = false) {
+  const labels = { small: 'Small', default: 'Default', large: 'Large' };
+  $('#fontSizeValue').textContent = labels[fontSize];
+  $$('.font-size-option').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.fontSize === fontSize));
+  });
+  if (persist && !adminPreferences.setFontSize(fontSize)) {
+    showToast('Font size changed for this session but could not be saved.');
   }
 }
 
@@ -264,13 +243,18 @@ applyDisplayScale();
 $('#decreaseDisplayScale').addEventListener('click', () => adjustDisplayScale(-1));
 $('#increaseDisplayScale').addEventListener('click', () => adjustDisplayScale(1));
 $('#displayScaleRange').addEventListener('input', (event) => {
-  displayScale = Number(event.currentTarget.value) / 100;
-  applyDisplayScale();
-});
-$('#displayScaleRange').addEventListener('change', () => applyDisplayScale(true));
-$('#resetDisplayScale').addEventListener('click', () => {
-  displayScale = 1;
+  displayScale = Number(event.currentTarget.value);
   applyDisplayScale(true);
+});
+$('#resetDisplayScale').addEventListener('click', () => {
+  displayScale = 100;
+  applyDisplayScale(true);
+});
+$$('.font-size-option').forEach((button) => {
+  button.addEventListener('click', () => {
+    fontSize = button.dataset.fontSize;
+    applyFontSize(true);
+  });
 });
 
 function renderActivities(showAll) {
@@ -402,13 +386,6 @@ function renderInboxPreview(config) {
   return `<section class="page-widget-card"><div class="page-card-heading"><div><h2>Inbox</h2><p>12 unread · sorted by newest</p></div><button class="page-quiet-button" type="button" data-demo-action="Compose email">Compose</button></div><div class="page-inbox"><div class="inbox-list">${messages}</div><article class="inbox-message" id="inboxMessage"><h3>${safeText(first[1])}</h3><small>${safeText(first[0])} · ${safeText(first[2])}</small><p>Hi team,<br><br>Here is the latest update. Please review the notes and share any feedback before our next check-in.</p><button class="page-quiet-button" type="button" data-demo-action="Reply">Reply</button></article></div></section>`;
 }
 
-function renderChatPreview(config) {
-  const people = config.rows.map((row, index) =>
-    `<button class="chat-person${index === 0 ? ' active' : ''}" type="button" data-chat-person="${index}"><span class="chat-avatar">${safeText(row[0].split(/\s+/).map((part) => part[0]).join('').slice(0, 2))}</span><span><strong>${safeText(row[0])}</strong><small>${safeText(row[3])}</small></span></button>`
-  ).join('');
-  return `<section class="page-widget-card"><div class="page-card-heading"><div><h2>Team chat</h2><p>4 active conversations · 8 teammates online</p></div><button class="page-quiet-button" type="button" data-demo-action="Start conversation">New chat</button></div><div class="chat-layout"><div class="chat-people">${people}</div><div class="chat-thread"><div class="chat-thread-heading" id="chatThreadHeading">${safeText(config.rows[0][0])}</div><div class="chat-bubble">${safeText(config.rows[0][2])}</div><div class="chat-bubble sent">Thanks, I’ll take a look and share an update shortly.</div><form class="chat-compose" id="chatCompose"><input name="message" aria-label="Write a message" placeholder="Write a message..." required><button class="page-quiet-button" type="submit">Send</button></form></div></div></section>`;
-}
-
 function renderFilePreview(config) {
   const fileTypes = { PDF: 'PDF', Design: 'FIG', Spreadsheet: 'XLS', Archive: 'ZIP' };
   return `<section class="page-widget-card"><div class="page-card-heading"><div><h2>Recently shared</h2><p>Files your team has updated</p></div><button class="page-quiet-button" type="button" data-demo-action="Upload file">Upload file</button></div><div class="file-list">${config.rows.map((row) =>
@@ -422,7 +399,6 @@ function renderSpecialPreview(config) {
     case 'calendar': return renderCalendarPreview(config);
     case 'kanban': return renderKanbanWidget(config);
     case 'inbox': return renderInboxPreview(config);
-    case 'chat': return renderChatPreview(config);
     case 'files': return renderFilePreview(config);
     case 'pipeline':
       return renderPanelWidget('Lead stages', [['New', '42 contacts waiting for first touch'], ['Qualified', '94 active opportunities'], ['In negotiation', '38 deals being discussed'], ['Follow up today', '24 tasks due']], 'pipeline-tiles');
@@ -470,22 +446,42 @@ function renderSpecialSupport(config) {
 function renderAdminPage(name, options = {}) {
   if (name !== activeAdminPage) $('.dashboard-content').scrollTop = 0;
   const operationsPages = ['Customers', 'Quotes', 'Bookings', 'Calendar'];
+  $('#chatView').hidden = name !== 'Chat';
+  $('#analyticsView').hidden = true;
   $('#operationsView').hidden = !operationsPages.includes(name);
   $('#apparelCatalogueView').hidden = name !== 'Apparels';
   $('#deliveryManagementView').hidden = name !== 'Delivery Management';
   $('#userManagementView').hidden = name !== 'Settings';
   $('#inboxView').hidden = name !== 'Inbox';
+  $('#fileManagerView').hidden = name !== 'File Manager';
 
   if (name === 'Dashboards') {
     activeAdminPage = 'Dashboards';
-    $('#dashboardView').hidden = false;
+    $('#dashboardView').hidden = true;
     $('#adminPageView').hidden = true;
+    $('#analyticsView').hidden = false;
+    $('#websiteContentView').hidden = true;
     $('#globalSearch').placeholder = 'Search anything...';
     $('#globalSearch').value = '';
     pageSearchQuery = '';
     tableQuery = '';
-    renderDeals();
-    window.dispatchEvent(new CustomEvent('rafa-admin-dashboard-opened'));
+    window.dispatchEvent(new CustomEvent('rafa-analytics-opened', {
+      detail: { module: 'Overview', dashboard: true }
+    }));
+    return;
+  }
+  if (name === 'Analytics' || name === 'Charts') {
+    activeAdminPage = name;
+    $('#dashboardView').hidden = true;
+    $('#adminPageView').hidden = true;
+    $('#analyticsView').hidden = false;
+    $('#websiteContentView').hidden = true;
+    $('#globalSearch').placeholder = `Search ${name.toLowerCase()}...`;
+    $('#globalSearch').value = '';
+    pageSearchQuery = '';
+    window.dispatchEvent(new CustomEvent('rafa-analytics-opened', {
+      detail: { module: name === 'Charts' ? 'Commerce' : 'Overview', dashboard: false }
+    }));
     return;
   }
   if (operationsPages.includes(name)) {
@@ -576,6 +572,38 @@ function renderAdminPage(name, options = {}) {
     }
     return;
   }
+  if (name === 'File Manager') {
+    activeAdminPage = name;
+    $('#dashboardView').hidden = true;
+    $('#adminPageView').hidden = true;
+    $('#websiteContentView').hidden = true;
+    $('#userManagementView').hidden = true;
+    $('#inboxView').hidden = true;
+    $('#globalSearch').placeholder = 'Search assets...';
+    if (!options.preserveSearch) {
+      $('#globalSearch').value = '';
+      pageSearchQuery = '';
+    }
+    window.dispatchEvent(new CustomEvent('rafa-file-manager-opened', {
+      detail: { search: pageSearchQuery }
+    }));
+    return;
+  }
+  if (name === 'Chat') {
+    activeAdminPage = name;
+    $('#dashboardView').hidden = true;
+    $('#adminPageView').hidden = true;
+    $('#websiteContentView').hidden = true;
+    $('#userManagementView').hidden = true;
+    $('#inboxView').hidden = true;
+    $('#globalSearch').placeholder = 'Search conversations...';
+    if (!options.preserveSearch) {
+      $('#globalSearch').value = '';
+      pageSearchQuery = '';
+    }
+    window.dispatchEvent(new CustomEvent('rafa-chat-opened'));
+    return;
+  }
   const config = pageViews[name];
   if (!config) return;
   activeAdminPage = name;
@@ -625,22 +653,6 @@ function bindPageView(config) {
     $('#inboxMessage').innerHTML = `<h3>${safeText(row[1])}</h3><small>${safeText(row[0])} · ${safeText(row[2])}</small><p>Hi team,<br><br>${safeText(row[1])}. Please review the latest update and share any feedback before our next check-in.</p><button class="page-quiet-button" type="button" data-demo-action="Reply">Reply</button>`;
     $('#inboxMessage [data-demo-action]').addEventListener('click', () => showToast('Reply opened in this UI preview.'));
   }));
-  $$('[data-chat-person]').forEach((button) => button.addEventListener('click', () => {
-    const row = config.rows[Number(button.dataset.chatPerson)];
-    $$('.chat-person').forEach((item) => item.classList.toggle('active', item === button));
-    $('#chatThreadHeading').textContent = row[0];
-    $('.chat-thread .chat-bubble').textContent = row[2];
-  }));
-  $('#chatCompose')?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const input = event.currentTarget.elements.message;
-    const bubble = document.createElement('div');
-    bubble.className = 'chat-bubble sent';
-    bubble.textContent = input.value.trim();
-    if (!bubble.textContent) return;
-    $('#chatCompose').before(bubble);
-    event.currentTarget.reset();
-  });
   $('#formPreview')?.addEventListener('submit', (event) => {
     event.preventDefault();
     showToast('Sample form submission previewed; nothing was sent.');
@@ -873,6 +885,8 @@ async function checkAdminProfileSession() {
       window.dispatchEvent(new CustomEvent('rafa-admin-authenticated', {
         detail: { user: session.user }
       }));
+      $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.nav === 'Dashboards'));
+      renderAdminPage('Dashboards');
     } else {
       renderSignedOutProfile();
       window.location.replace('/admin/login');
@@ -885,6 +899,11 @@ async function checkAdminProfileSession() {
 }
 
 async function signOutAdminProfile() {
+  try {
+    await window.rafaAdminChatLogout?.();
+  } catch (error) {
+    console.error('Unable to close the Matrix chat session:', error);
+  }
   try {
     await adminApiRequest('/api/admin/auth/logout', { method: 'POST' });
     renderSignedOutProfile();
@@ -1025,6 +1044,14 @@ $('#globalSearch').addEventListener('input', (event) => {
     }));
   } else if (activeAdminPage === 'Delivery Management') {
     window.dispatchEvent(new CustomEvent('rafa-delivery-search', {
+      detail: { q: event.target.value }
+    }));
+  } else if (activeAdminPage === 'File Manager') {
+    window.dispatchEvent(new CustomEvent('rafa-file-manager-search', {
+      detail: { q: event.target.value }
+    }));
+  } else if (activeAdminPage === 'Chat') {
+    window.dispatchEvent(new CustomEvent('rafa-chat-search', {
       detail: { q: event.target.value }
     }));
   } else {

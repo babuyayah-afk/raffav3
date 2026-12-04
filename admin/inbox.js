@@ -39,6 +39,28 @@
     declined: 'Declined'
   };
   const typeLabels = { events: 'Events', desserts: 'Desserts', general: 'General', apparels: 'Apparel' };
+  const defaultReplyTemplates = {
+    events: {
+      name: 'Event inquiry reply',
+      subject: 'A few details about your event',
+      body: 'Hello {{name}},\n\nThank you for considering RAFA for your event. We would be happy to learn more about your plans and help you explore the options.\n\nWarm regards,\nRAFA'
+    },
+    desserts: {
+      name: 'Dessert inquiry reply',
+      subject: 'Let us help with your dessert plans',
+      body: 'Hello {{name}},\n\nThank you for your dessert inquiry. We would be happy to discuss your date, servings, and flavour preferences.\n\nWarm regards,\nRAFA'
+    },
+    apparels: {
+      name: 'Apparel inquiry reply',
+      subject: 'About your apparel inquiry',
+      body: 'Hello {{name}},\n\nThank you for your apparel inquiry. We would be happy to help with the item and details you are interested in.\n\nWarm regards,\nRAFA'
+    },
+    general: {
+      name: 'General inquiry reply',
+      subject: 'Thanks for contacting RAFA',
+      body: 'Hello {{name}},\n\nThank you for reaching out to RAFA. We have received your inquiry and will get back to you shortly.\n\nWarm regards,\nRAFA'
+    }
+  };
 
   function node(tag, className, text) {
     const element = document.createElement(tag);
@@ -102,12 +124,17 @@
       body.append(row);
     }
     for (const inquiry of items) {
-      const row = node('tr', inquiry.id === state.selectedId ? 'is-selected' : '');
+      const row = node('tr', `inbox-row${inquiry.id === state.selectedId ? ' is-selected' : ''}`);
       const customer = node('td', 'inbox-customer-cell');
       const open = node('button', 'inbox-open-item', inquiry.name);
       open.type = 'button';
       open.setAttribute('aria-label', `Open inquiry from ${inquiry.name}`);
       open.addEventListener('click', () => loadDetail(inquiry.id));
+      row.addEventListener('click', (event) => {
+        if (event.target instanceof Element &&
+            event.target.closest('button, a, input, select, textarea')) return;
+        loadDetail(inquiry.id);
+      });
       customer.append(open, node('small', '', inquiry.email));
       if (!inquiry.is_read) customer.append(node('span', 'inbox-unread-dot', 'Unread'));
       row.append(
@@ -153,6 +180,11 @@
     const link = node('a', `inbox-contact-action${disabled ? ' is-disabled' : ''}`, label);
     if (disabled) {
       link.setAttribute('aria-disabled', 'true');
+      link.title = label === 'Email'
+        ? 'No email address is on file.'
+        : label === 'WhatsApp'
+          ? 'No usable phone number for WhatsApp is on file.'
+          : 'No phone number is on file.';
       link.removeAttribute('href');
     } else {
       link.href = href;
@@ -162,6 +194,63 @@
       }
     }
     container.append(link);
+    return link;
+  }
+
+  function personalizeReply(value, inquiry) {
+    return String(value || '')
+      .replaceAll('{{name}}', inquiry.name || '')
+      .replaceAll('{{type}}', typeLabels[inquiry.type] || 'general');
+  }
+
+  function getDefaultReply(inquiry) {
+    const savedTemplate = (window.rafaInboxTemplates || [])
+      .find((template) => template.inquiry_type === inquiry.type);
+    const fallback = defaultReplyTemplates[inquiry.type] || defaultReplyTemplates.general;
+    const template = savedTemplate || fallback;
+    return {
+      id: savedTemplate?.id || '',
+      name: template.name,
+      subject: personalizeReply(template.subject, inquiry),
+      body: personalizeReply(template.body, inquiry)
+    };
+  }
+
+  function getPhoneActions(value) {
+    const raw = String(value || '').trim();
+    let digits = raw.replace(/\D/g, '');
+    let hasInternationalPrefix = raw.startsWith('+') || digits.startsWith('00') ||
+      digits.startsWith('254') || digits.length >= 11;
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    if (/^2540[17]\d{8}$/.test(digits)) {
+      digits = `254${digits.slice(4)}`;
+      hasInternationalPrefix = true;
+    } else if (/^0\d{9}$/.test(digits)) {
+      digits = `254${digits.slice(1)}`;
+      hasInternationalPrefix = true;
+    } else if (/^[17]\d{8}$/.test(digits)) {
+      digits = `254${digits}`;
+      hasInternationalPrefix = true;
+    }
+    const whatsappNumber = hasInternationalPrefix && digits.length >= 8 && digits.length <= 15
+      ? digits
+      : '';
+    const callNumber = digits
+      ? `${hasInternationalPrefix ? '+' : ''}${digits}`
+      : raw.replace(/[^\d+]/g, '');
+    return {
+      display: raw,
+      call: callNumber ? `tel:${callNumber}` : '',
+      whatsapp: whatsappNumber
+    };
+  }
+
+  function emailDraftUrl(email, subject, body) {
+    return `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }
+
+  function whatsappDraftUrl(phone, body) {
+    return `https://wa.me/${phone}?text=${encodeURIComponent(body)}`;
   }
 
   function renderDetails(inquiry) {
@@ -171,11 +260,26 @@
     title.append(node('p', 'page-eyebrow', `${typeLabels[inquiry.type] || inquiry.type} inquiry`));
     title.append(node('h2', '', inquiry.name));
     title.append(node('p', 'inbox-detail-contact', inquiry.email));
+    const phone = getPhoneActions(inquiry.phone || inquiry.customer?.phone);
+    title.append(node('p', 'inbox-detail-contact', phone.display
+      ? `Phone: ${phone.display}`
+      : 'Phone number not provided.'));
     heading.append(title);
-    const phone = String(inquiry.phone || '').replace(/[^\d+]/g, '');
     const contacts = node('div', 'inbox-contact-actions');
-    addContactAction(contacts, 'Call', phone ? `tel:${phone}` : '', !phone);
-    addContactAction(contacts, 'WhatsApp', phone ? `https://wa.me/${phone.replace(/\D/g, '')}` : '', !phone);
+    const defaultReply = getDefaultReply(inquiry);
+    addContactAction(contacts, 'Call', phone.call, !phone.call);
+    const whatsappAction = addContactAction(
+      contacts,
+      'WhatsApp',
+      phone.whatsapp ? whatsappDraftUrl(phone.whatsapp, defaultReply.body) : '',
+      !phone.whatsapp
+    );
+    const emailAction = addContactAction(
+      contacts,
+      'Email',
+      inquiry.email ? emailDraftUrl(inquiry.email, defaultReply.subject, defaultReply.body) : '',
+      !inquiry.email
+    );
     heading.append(contacts);
     root.append(heading);
 
@@ -295,22 +399,52 @@
     templates.append(node('h3', '', 'Reply templates'));
     const templateSelect = node('select');
     templateSelect.setAttribute('aria-label', 'Reply template');
-    templateSelect.append(new Option('Choose a template', ''));
-    for (const template of window.rafaInboxTemplates || []) {
+    const defaultOption = new Option(`Default reply - ${defaultReply.name}`, 'default');
+    defaultOption.dataset.body = defaultReply.body;
+    defaultOption.dataset.subject = defaultReply.subject;
+    defaultOption.selected = true;
+    templateSelect.append(defaultOption);
+    const replyTemplates = (window.rafaInboxTemplates || []).filter((template) =>
+      (template.inquiry_type === inquiry.type || template.inquiry_type === 'general') &&
+      template.id !== defaultReply.id
+    );
+    for (const template of replyTemplates) {
       const option = new Option(template.name, template.id);
-      option.dataset.body = template.body.replaceAll('{{name}}', inquiry.name);
+      option.dataset.body = personalizeReply(template.body, inquiry);
+      option.dataset.subject = personalizeReply(template.subject, inquiry);
       templateSelect.append(option);
     }
     const templateText = node('textarea', 'inbox-template-preview');
-    templateText.readOnly = true;
+    templateText.setAttribute('aria-label', 'Reply message');
     templateText.rows = 4;
+    templateText.value = defaultReply.body;
+    let replySubject = defaultReply.subject;
+    const updateDraftLinks = () => {
+      if (!emailAction.hasAttribute('aria-disabled')) {
+        emailAction.href = emailDraftUrl(inquiry.email, replySubject, templateText.value);
+      }
+      if (!whatsappAction.hasAttribute('aria-disabled')) {
+        whatsappAction.href = whatsappDraftUrl(phone.whatsapp, templateText.value);
+      }
+    };
+    const replyInstructions = node(
+      'p',
+      'inbox-reply-instructions',
+      'Review or edit this reply, then open a draft in WhatsApp or email to send it.'
+    );
     const copyButton = node('button', 'inbox-secondary-button', 'Copy reply');
     copyButton.type = 'button';
-    copyButton.disabled = true;
+    copyButton.disabled = !templateText.value.trim();
     templateSelect.addEventListener('change', () => {
       const option = templateSelect.selectedOptions[0];
       templateText.value = option?.dataset.body || '';
-      copyButton.disabled = !templateText.value;
+      replySubject = option?.dataset.subject || defaultReply.subject;
+      copyButton.disabled = !templateText.value.trim();
+      updateDraftLinks();
+    });
+    templateText.addEventListener('input', () => {
+      copyButton.disabled = !templateText.value.trim();
+      updateDraftLinks();
     });
     copyButton.addEventListener('click', async () => {
       try {
@@ -320,7 +454,8 @@
         setStatus(`Unable to copy reply: ${error.message}`, 'error');
       }
     });
-    templates.append(templateSelect, templateText, copyButton);
+    templates.append(templateSelect, replyInstructions, templateText, copyButton);
+    updateDraftLinks();
     root.append(templates);
 
     const notes = node('section', 'inbox-detail-section');

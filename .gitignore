@@ -1,5 +1,7 @@
 node_modules/
 dist/
+admin/matrix-sdk.bundle.js
+admin/matrix-*.wasm
 .env
 .env.*
 !.env.example

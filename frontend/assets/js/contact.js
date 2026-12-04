@@ -51,6 +51,7 @@ const state = {
   message: '',
   name: '',
   email: '',
+  phone: '',
   referenceImages: [],
   captchaToken: ''
 };
@@ -157,6 +158,18 @@ function getSteps() {
       placeholder: 'you@example.com',
       required: true,
       maxLength: 254
+    },
+    {
+      key: 'phone',
+      question: 'What phone number can we reach you on?',
+      prompt: 'We need it to call or message you on WhatsApp. If you are outside Kenya, include your country code.',
+      type: 'tel',
+      label: 'Phone number',
+      placeholder: '+254 7XX XXX XXX',
+      required: true,
+      minLength: 7,
+      maxLength: 20,
+      pattern: '[+]?[0-9()\\s-]{6,19}'
     }
   );
   return steps;
@@ -303,7 +316,11 @@ function createField(step) {
   if (step.type === 'textarea') control.rows = 4;
   if (step.minLength) control.minLength = step.minLength;
   if (step.maxLength) control.maxLength = step.maxLength;
-  control.autocomplete = step.key === 'name' ? 'name' : (step.key === 'email' ? 'email' : 'off');
+  control.autocomplete = step.key === 'name' ? 'name'
+    : step.key === 'email' ? 'email'
+      : step.key === 'phone' ? 'tel' : 'off';
+  if (step.type === 'tel') control.inputMode = 'tel';
+  if (step.pattern) control.pattern = step.pattern;
   control.placeholder = step.placeholder;
   control.required = Boolean(step.required);
   control.value = state[step.key];
@@ -402,6 +419,13 @@ function saveCurrentStep() {
     control.setCustomValidity('');
     return false;
   }
+  const phoneDigitCount = step.key === 'phone' ? value.replace(/\D/g, '').length : 0;
+  if (step.key === 'phone' && (phoneDigitCount < 7 || phoneDigitCount > 15)) {
+    control.setCustomValidity('Enter a phone number with 7 to 15 digits.');
+    control.reportValidity();
+    control.setCustomValidity('');
+    return false;
+  }
   if (step.key === 'name' && !namePattern.test(value)) {
     control.setCustomValidity('Use letters, numbers, spaces, apostrophes, hyphens, commas, periods, and ampersands only.');
     control.reportValidity();
@@ -450,7 +474,7 @@ async function buildPayload() {
     type: state.topic,
     name: state.name,
     email: state.email,
-    phone: '',
+    phone: state.phone,
     message: state.message,
     details,
     referenceImages,

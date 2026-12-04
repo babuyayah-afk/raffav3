@@ -311,6 +311,14 @@
     }));
   }
 
+  function updatePortfolioLinks() {
+    const section = document.querySelector('#work');
+    const visible = Boolean(section && !section.hidden);
+    document.querySelectorAll('[data-portfolio-link]').forEach((link) => {
+      link.hidden = !visible;
+    });
+  }
+
   function applySectionSettings(content) {
     const visibility = content['home.sectionVisibility'];
     if (visibility && typeof visibility === 'object') {
@@ -364,6 +372,7 @@
     updateFaq(content);
     updatePackages(content);
     applySectionSettings(content);
+    updatePortfolioLinks();
     if (Array.isArray(content['apparel.catalog'])) {
       content['apparel.catalog'] = sanitizeCatalog(content['apparel.catalog']);
     }

@@ -1,7 +1,6 @@
 (function () {
   const pages = [
     { href: 'index.html#services', label: 'Services' },
-    { href: 'index.html#work', label: 'Work' },
     { href: 'index.html#process', label: 'Process' },
     { href: 'index.html#packages', label: 'Pricing' },
     { href: 'index.html#faq', label: 'FAQ' },
@@ -81,7 +80,6 @@
           <h2>Explore</h2>
           <a href="index.html">Home</a>
           <a href="contact.html?topic=events">Events</a>
-          <a href="index.html#work">Work</a>
           <a href="contact.html?topic=desserts">Celebration desserts</a>
           <a href="apparels.html">Apparels</a>
           <a href="cart.html">Apparel cart</a>

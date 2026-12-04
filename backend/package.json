@@ -5,9 +5,12 @@
   "description": "RAFA Events Phase 1 backend",
   "main": "server.js",
   "scripts": {
+    "prestart": "npm run build:chat",
+    "predev": "npm run build:chat",
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test",
+    "build:chat": "node scripts/build-admin-chat.js",
     "admin:create": "node scripts/create-admin.js"
   },
   "dependencies": {
@@ -16,9 +19,11 @@
     "better-sqlite3": "^11.10.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
+    "esbuild": "^0.28.2",
     "express": "^4.21.2",
     "express-rate-limit": "^7.4.0",
     "helmet": "^7.1.0",
+    "matrix-js-sdk": "^45.2.0",
     "qrcode": "^1.5.4",
     "sharp": "^0.35.5",
     "zod": "^4.6.7"
